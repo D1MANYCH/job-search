@@ -83,6 +83,9 @@ pre.letter{white-space:pre-wrap;background:var(--hover);padding:12px 14px;border
 .tour-dots span{display:inline-block;width:6px;height:6px;border-radius:3px;background:var(--bd2);margin-right:4px;transition:width .2s,background .2s}
 .tour-dots span.on{width:16px;background:var(--ac)}
 .tour-x{position:absolute;top:10px;right:10px;width:30px;height:30px;padding:0;border:0;background:none;color:var(--mut)}
+#imp{position:fixed;inset:0;z-index:40;background:var(--scrim);overflow:auto;padding:24px 12px}
+.imp-box{position:relative;max-width:640px;margin:auto;background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:18px;box-shadow:0 16px 48px rgba(0,0,0,.28)}
+.imp-job{border:1px solid var(--bd);border-radius:10px;padding:0 12px 12px;margin-top:8px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -102,9 +105,11 @@ pre.letter{white-space:pre-wrap;background:var(--hover);padding:12px 14px;border
 <main id="app"></main>
 <div id="toast"></div>
 <input type="file" id="importFile" accept=".json,application/json" hidden>
+<input type="file" id="impFileIn" accept=".pdf,.docx,.rtf,.txt,.doc" hidden>
 
 <script>
 const KEY = 'jobsApp';
+const TPL_PH = ['У меня {опыт_лет} опыта работы с клиентами, последнее место — {последнее_место}.', 'У меня {опыт_лет} опыта в продажах, последнее место — {последнее_место}.'];
 const DEF = {
   settings: {
     phrases: ['account manager', 'менеджер по работе с клиентами IT', 'customer success', 'менеджер по продажам SaaS',
@@ -117,24 +122,24 @@ const DEF = {
   templates: {
     r1: `Здравствуйте!
 
-Меня заинтересовала вакансия «{должность}» в компании {компания}. [1–2 предложения о вашем опыте сопровождения клиентов и текущем/последнем месте работы.]
+Меня заинтересовала вакансия «{должность}» в компании {компания}. ${TPL_PH[0]}
 
 {факты}
 
 Рассматриваю удалённую работу на полную занятость. Буду рад(а) обсудить детали.
 
 С уважением,
-[Имя Фамилия]`,
+{имя}`,
     r2: `Здравствуйте!
 
-Откликаюсь на вакансию «{должность}» в компании {компания}. [1–2 предложения о вашем опыте продаж IT-решений и компаниях, где вы работали.]
+Откликаюсь на вакансию «{должность}» в компании {компания}. ${TPL_PH[1]}
 
 {факты}
 
 Ищу удалённую работу на полную занятость. Готов(а) созвониться в удобное для вас время.
 
 С уважением,
-[Имя Фамилия]`
+{имя}`
   },
   facts: `#1, сопровожд, удержан, продлен, account, аккаунт, customer success, ключев | [Факт об удержании клиентов: размер пула, % продлений.]
 #1, #2, saas, облак, cloud, допрода, upsell, cross-sell | [Факт о продаже и допродаже SaaS/облачных сервисов: какие продукты.]
@@ -151,7 +156,7 @@ const RES = { 1: 'Резюме 1 · Account manager', 2: 'Резюме 2 · Пр
 const W1 = ['сопровожд', 'customer success', 'account', 'аккаунт', 'удержан', 'работе с клиент', 'работы с клиент', 'клиентск', 'поддержк', 'продлен', 'client'];
 const W2 = ['продаж', 'sales', 'тендер', 'закупк', 'привлечен', 'холодн', 'новых клиент', 'выручк', 'bdm', 'business development', 'развитию бизнес'];
 
-let S = load(), tab = 'feed', trackFilter = 'active';
+let S = load(), tab = 'feed', trackFilter = 'active', profR = 'r1';
 
 function load() {
   try {
@@ -218,7 +223,7 @@ function mergeIn(remote) {
   }
   if ((remote.setUpd || 0) > (S.setUpd || 0)) {
     const m = merge(remote);
-    S.settings = m.settings; S.templates = m.templates; S.facts = m.facts; S.setUpd = remote.setUpd; changed = true;
+    S.settings = m.settings; S.templates = m.templates; S.facts = m.facts; S.profile = m.profile || S.profile; S.setUpd = remote.setUpd; changed = true;
   }
   return changed;
 }
@@ -316,10 +321,41 @@ function pickFacts(v, r) {
 }
 function letter(v) {
   const r = resumeOf(v);
-  return S.templates['r' + r]
+  return profSub(S.templates['r' + r]
     .replaceAll('{компания}', v.company || 'вашей компании')
     .replaceAll('{должность}', v.title)
-    .replaceAll('{факты}', pickFacts(v, r).map(f => '— ' + f).join('\n'));
+    .replaceAll('{факты}', pickFacts(v, r).map(f => '— ' + f).join('\n')), S.profile?.['r' + r]);
+}
+// подстановки из профиля резюме; пустое значение → заметная заглушка в [скобках]
+const plural = (n, a, b, c) => { const m = n % 100, k = n % 10; return m > 10 && m < 20 ? c : k === 1 ? a : k > 1 && k < 5 ? b : c; };
+function profVals(p = {}) {
+  const w = (p.fio || '').split(/\s+/).filter(Boolean), j = p.jobs?.[0];
+  const role = j?.role ? (/^[А-ЯЁA-Z][а-яёa-z]/.test(j.role) ? j.role[0].toLowerCase() + j.role.slice(1) : j.role) : '';
+  return {
+    имя: w.length === 3 ? `${w[1]} ${w[0]}` : w.join(' '), // «Фамилия Имя Отчество» → «Имя Фамилия»
+    о_себе: p.about || '', должность_резюме: p.title || '',
+    опыт_лет: p.expYears ? `${p.expYears} ${plural(p.expYears, 'год', 'года', 'лет')}` : '',
+    последнее_место: j ? [role, j.company].filter(Boolean).join(' в ') : ''
+  };
+}
+function profSub(t, p) {
+  for (const [k, v] of Object.entries(profVals(p))) t = t.replaceAll(`{${k}}`, v || `[${k.replace('_', ' ')} — заполните профиль]`);
+  return t;
+}
+// черновики фактов: предложения с цифрами и результатами из опыта работы
+const ACH = /\d|увелич|рост|вырос|выполн|привлек|снизи|сократ|запуст|внедр|заключ|удерж|победи|лучш|открыл|налади|построи/i;
+const STOPW = new Set(['более', 'менее', 'также', 'около', 'через', 'после', 'всего', 'который', 'которые', 'которых', 'между', 'своих', 'своей', 'своего']);
+const stem = w => w.replace(/(ами|ями|ого|его|ому|ему|ыми|ими|ых|их|ах|ях|ов|ев|ей|ий|ый|ой|ая|яя|ое|ее|ые|ие|ам|ям|ом|ем|ую|юю|а|я|о|е|ы|и|у|ю|ь)$/, '');
+let drafts = [];
+function factDrafts() {
+  const have = S.facts.toLowerCase(), out = [];
+  ['r1', 'r2'].forEach((r, n) => (S.profile?.[r]?.jobs || []).forEach(j => (j.text || '').split(/\n|(?<=[.!?])\s+/).forEach(s => {
+    s = s.replace(/^[-–—•*\s]+/, '').trim();
+    if (s.length < 20 || s.length > 250 || !ACH.test(s) || have.includes(s.toLowerCase()) || out.some(d => d.endsWith('| ' + s))) return;
+    const keys = [...new Set((s.toLowerCase().match(/[a-zа-яё]{5,}/g) || []).filter(w => !STOPW.has(w)).map(stem))].slice(0, 4);
+    out.push(['#' + (n + 1), ...keys].join(', ') + ' | ' + s);
+  })));
+  return out.slice(0, 12);
 }
 
 function warns(v) {
@@ -459,10 +495,19 @@ function viewSet() {
         <div><label>Свежесть, дней</label><select id="sPeriod">${[1, 2, 3, 7].map(n => `<option ${n == st.period ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       </div>
     </div>
+    <div class="card" id="tImp"><h2>Профиль из резюме</h2>
+      <div class="mut">Импорт берёт имя, должность, опыт и навыки из резюме на hh.ru и других сайтах, чтобы письма заполнялись сами. Данные хранятся только в этом браузере и на вашем Google Диске.</div>
+      <div class="row"><select class="inl" data-f="profR">${Object.entries(RN).map(([r, n]) => `<option value="${r}" ${r === profR ? 'selected' : ''}>${n}</option>`).join('')}</select><button class="pri" data-act="impOpen">Импорт резюме</button></div>
+      ${['r1', 'r2'].map(r => `<div data-prof="${r}" ${r === profR ? '' : 'hidden'}>${S.profile?.[r] ? profFields(S.profile[r], r)
+        : `<div class="mut" style="margin-top:10px">Профиль не заполнен. Импортируйте резюме или заполните вручную.</div><div class="row"><button data-act="profNew" data-id="${r}">Заполнить вручную</button></div>`}</div>`).join('')}
+    </div>
     <div class="card" id="tTpl"><h2>Письма</h2>
-      <label>Шаблон для резюме 1 (Account manager) <span class="hint">{компания}, {должность}, {факты}</span></label><textarea id="sT1" style="min-height:220px">${esc(S.templates.r1)}</textarea>
+      <label>Шаблон для резюме 1 (Account manager) <span class="hint">{компания}, {должность}, {факты}; из профиля резюме: {имя}, {о_себе}, {должность_резюме}, {опыт_лет}, {последнее_место}</span></label><textarea id="sT1" style="min-height:220px">${esc(S.templates.r1)}</textarea>
       <label>Шаблон для резюме 2 (Продажи IT)</label><textarea id="sT2" style="min-height:220px">${esc(S.templates.r2)}</textarea>
       <label>Факты из опыта <span class="hint">строка: «ключевые слова через запятую | текст». В письмо попадают 1–2 факта с наибольшим числом совпадений. #1 / #2 — факт по умолчанию для резюме 1 / 2, если совпадений мало</span></label><textarea id="sFacts" style="min-height:220px">${esc(S.facts)}</textarea>
+      ${/\[Имя Фамилия\]|\[1–2 предложения/.test(S.templates.r1 + S.templates.r2) ? `<div class="row"><button data-act="tplFix">Заменить [заглушки] в шаблонах на данные профиля</button></div>` : ''}
+      ${(drafts = factDrafts()).length ? `<label>Черновики фактов из профиля <span class="hint">найдены в опыте работы; «Добавить» дописывает строку в факты выше, затем нажмите «Сохранить настройки»</span></label>
+        ${drafts.map((d, i) => `<div class="row" style="margin-top:6px;flex-wrap:nowrap"><span class="mut" style="flex:1">${esc(d)}</span><button data-act="factAdd" data-id="${i}">Добавить</button></div>`).join('')}` : ''}
     </div>
     <div class="row"><button class="pri" data-act="saveSet">Сохранить настройки</button><button data-act="resetSet">Вернуть по умолчанию</button></div>
     <div class="card" style="margin-top:12px"><h2>Синхронизация через Google Диск</h2><div id="syncBox">${syncView()}</div></div>
@@ -496,6 +541,7 @@ const acts = {
     st.phrases = lines('#sPhrases'); st.stop = lines('#sStop');
     st.minSalary = +$('#sMin').value || 0; st.period = +$('#sPeriod').value;
     S.templates.r1 = $('#sT1').value; S.templates.r2 = $('#sT2').value; S.facts = $('#sFacts').value;
+    ['r1', 'r2'].forEach(r => { const box = $(`[data-prof=${r}]`); if (box.querySelector('[data-pf]')) S.profile = { ...S.profile, [r]: readProf(box) }; });
     S.setUpd = Date.now(); save(); toast('Сохранено');
   },
   resetSet() {
@@ -514,6 +560,36 @@ const acts = {
   syncOut: syncSignOut,
   syncNow,
   tour: tourStart,
+  impOpen,
+  impClose() { $('#imp')?.remove(); imp = null; },
+  impFile() { imp.r = $('#impR').value; imp.text = $('#impText').value; $('#impFileIn').click(); },
+  impParse(src) {
+    if (src !== 'file') { imp.r = $('#impR').value; imp.text = $('#impText').value; }
+    if (!imp.text.trim()) { impStep1(); $('#impErr').textContent = 'Вставьте текст резюме или загрузите файл'; return; }
+    const p = imp.p = parseResume(imp.text), o = S.profile?.[imp.r === 'r1' ? 'r2' : 'r1'];
+    if (o) ['fio', 'phone', 'email', 'city'].forEach(k => p[k] = p[k] || o[k] || '');
+    impStep2();
+  },
+  impBack() { impRead(); impStep1(); },
+  profDelJob(id) { const [r, i] = id.split(':'); profEdit(r, p => p.jobs.splice(i, 1)); },
+  profAddJob(r) { profEdit(r, p => p.jobs.push({ company: '', role: '', period: '', text: '' })); },
+  tplFix() {
+    ['#sT1', '#sT2'].forEach((id, i) => { const el = $(id); el.value = el.value.replace(/\[Имя Фамилия\]/g, '{имя}').replace(/\[1–2 предложения[^\]]*\]/g, TPL_PH[i]); });
+    toast('Заглушки заменены — проверьте текст и нажмите «Сохранить настройки»');
+  },
+  factAdd(i) {
+    const el = $('#sFacts');
+    el.value = el.value.replace(/\s*$/, '\n') + drafts[i];
+    $(`[data-act=factAdd][data-id="${i}"]`).closest('.row').remove();
+    toast('Факт добавлен — нажмите «Сохранить настройки»');
+  },
+  profNew(r) { $(`[data-prof=${r}]`).innerHTML = profFields(EMPTYP(), r); },
+  impSave() {
+    impRead();
+    const r = imp.r;
+    S.profile = { ...S.profile, [r]: imp.p };
+    S.setUpd = Date.now(); save(); acts.impClose(); render(); toast('Профиль сохранён: ' + RN[r]);
+  },
   theme() {
     const order = ['', 'light', 'dark'];
     const t = order[(order.indexOf(document.documentElement.dataset.theme || '') + 1) % 3];
@@ -529,14 +605,243 @@ function themeBtn() {
   const b = $('#themeBtn'); b.textContent = ic; b.title = b.ariaLabel = 'Тема: ' + name;
 }
 
+// Импорт резюме: файл (PDF / DOCX / RTF / TXT) или вставленный текст → профиль
+const RN = { r1: 'Резюме 1 (Account manager)', r2: 'Резюме 2 (Продажи IT)' };
+const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+let pdfLib, imp = null;
+function loadPdf() {
+  return pdfLib ||= new Promise((ok, no) => {
+    const s = document.createElement('script');
+    s.src = PDFJS + 'pdf.min.js';
+    s.onload = () => { pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js'; ok(pdfjsLib); };
+    s.onerror = () => { pdfLib = null; no(new Error('не загрузилась библиотека pdf.js — проверьте интернет')); };
+    document.head.append(s);
+  });
+}
+async function pdfText(buf) {
+  const doc = await (await loadPdf()).getDocument({ data: buf }).promise;
+  let out = '';
+  for (let i = 1; i <= doc.numPages; i++) {
+    let y = null, x = 0;
+    for (const it of (await (await doc.getPage(i)).getTextContent()).items) {
+      if (!('str' in it)) continue;
+      const ix = it.transform[4], iy = it.transform[5];
+      // новая строка — при смене строки, большом разрыве или переходе в другую колонку
+      if (y !== null && (Math.abs(iy - y) > 2 || ix - x > 12 || ix < x - 5)) out += '\n';
+      else if (y !== null && ix - x > 1 && !/\s$/.test(out)) out += ' ';
+      out += it.str;
+      if (it.hasEOL) { out += '\n'; y = null; } else { y = iy; x = ix + it.width; }
+    }
+    out += '\n';
+  }
+  return out;
+}
+async function unzip(buf, name) {
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  let e = buf.length - 22;
+  while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('файл повреждён');
+  for (let n = dv.getUint16(e + 10, true), p = dv.getUint32(e + 16, true); n--;) {
+    const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true),
+      off = dv.getUint32(p + 42, true), fn = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nl));
+    p += 46 + nl + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
+    if (fn.replace(/\\/g, '/') !== name) continue;
+    const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), data = buf.subarray(start, start + size);
+    if (!method) return new TextDecoder().decode(data);
+    return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  }
+  throw new Error('это не документ Word');
+}
+async function docxText(buf) {
+  const x = new DOMParser().parseFromString(await unzip(buf, 'word/document.xml'), 'application/xml');
+  return [...x.getElementsByTagName('w:p')].map(p => [...p.getElementsByTagName('*')].map(n =>
+    n.nodeName === 'w:t' ? n.textContent : n.nodeName === 'w:tab' ? '  ' : n.nodeName === 'w:br' ? '\n' : '').join('')).join('\n');
+}
+function rtfText(buf) {
+  const s = new TextDecoder('latin1').decode(buf);
+  let dec;
+  try { dec = new TextDecoder('windows-' + ((s.match(/\\ansicpg(\d+)/) || [])[1] || 1251)); } catch (e) { dec = new TextDecoder('windows-1251'); }
+  const tbl = dec.decode(Uint8Array.from({ length: 256 }, (_, i) => i));
+  const SKIP = /^(fonttbl|colortbl|stylesheet|info|pict|object|header[lrf]?|footer[lrf]?|themedata|colorschememapping|latentstyles|datastore|listtable|listoverridetable|rsidtbl|generator|fldinst|xmlnstbl|mmathPr|pgdsctbl|filetbl|revtbl|listtext|pntext|pntxta|pntxtb|bkmkstart|bkmkend)$/;
+  let out = '', st = [], skip = false, uc = 1, drop = 0, i = 0;
+  const put = c => { if (drop > 0) drop--; else if (!skip) out += c; };
+  while (i < s.length) {
+    const c = s[i++];
+    if (c === '{') { st.push([skip, uc]); continue; }
+    if (c === '}') { [skip, uc] = st.pop() || [false, 1]; continue; }
+    if (c === '\r' || c === '\n') continue;
+    if (c !== '\\') { put(c); continue; }
+    const d = s[i];
+    if (d === "'") { put(tbl[parseInt(s.substr(i + 1, 2), 16)] || ''); i += 3; continue; }
+    if (d === '*') { skip = true; i++; continue; }
+    if (!/[a-z]/i.test(d || '')) { i++; if (d !== '-') put(d === '~' ? ' ' : d === '_' ? '-' : d); continue; }
+    const m = /^([a-z]+)(-?\d+)? ?/i.exec(s.slice(i, i + 40)), w = m[1], n = +m[2];
+    i += m[0].length;
+    if (w === 'u') { put(String.fromCharCode(n < 0 ? n + 65536 : n)); drop = uc; }
+    else if (w === 'uc') uc = n;
+    else if (w === 'par' || w === 'line' || w === 'row' || w === 'cell') put('\n');
+    else if (w === 'tab') put('  ');
+    else if (SKIP.test(w)) skip = true;
+  }
+  return out;
+}
+async function fileText(f) {
+  const buf = new Uint8Array(await f.arrayBuffer()), head = String.fromCharCode(...buf.slice(0, 5));
+  if (head.startsWith('%PDF')) return pdfText(buf);
+  if (head.startsWith('PK')) return docxText(buf);
+  if (head.startsWith('{\\rtf')) return rtfText(buf);
+  if (buf[0] === 0xD0 && buf[1] === 0xCF) throw new Error('старый формат .doc не поддерживается — скачайте резюме в PDF или RTF');
+  let t = new TextDecoder().decode(buf);
+  if (t.includes('�')) t = new TextDecoder('windows-1251').decode(buf);
+  if (/^\s*</.test(t)) { // .doc с hh.ru бывает HTML-страницей
+    t = t.replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<(br|\/p|\/div|\/tr|\/td|\/li|\/h\d)[^>]*>/gi, '\n').replace(/<[^>]+>/g, ' ');
+    t = new DOMParser().parseFromString(t, 'text/html').documentElement.textContent;
+  }
+  return t;
+}
+
+const MON = '(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-яё]*';
+const RE_PERIOD = new RegExp(`^(?:${MON}\\s+\\d{4}|\\d{1,2}[./]\\d{4}|\\d{4})\\s*[—–-]`, 'i');
+const RE_DUR = /^\(?\d+\s*(год|лет|месяц)/i;
+const SEC = [
+  ['exp', /^опыт работы(\s*[—–-]?\s*\d.*)?\s*:?$/i],
+  ['skills', /^(ключевые навыки|навыки|профессиональные навыки)\s*:?$/i],
+  ['about', /^(обо мне|о себе|дополнительная информация)\s*:?$/i],
+  ['edu', /^((высшее|среднее специальное|среднее|неоконченное высшее) образование|образование)\s*:?$/i],
+  ['title', /^желаемая должность/i],
+  ['skip', /^(знание языков|языки|повышение квалификации|курсы|тесты, экзамены|электронные сертификаты|гражданство|опыт вождения|портфолио|рекомендации|резюме обновлено|специализаци|занятость|график работы|желательное время)/i]
+];
+const ROLE = /менеджер|manager|специалист|руководител|директор|начальник|аккаунт|account|консультант|аналитик|инженер|разработчик|ассистент|помощник|администратор|оператор|координатор|эксперт|head|lead|sales|продаж|представител|агент|бухгалтер|юрист|маркетолог|продюсер|officer|executive|стаж[её]р/i;
+const SITE = /https?:|www\.|\.(ru|com|рф|net|org|io|su)\b/i;
+const MONS = ['янв', 'фев', 'мар', 'апр', 'ма', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+function ym(s) {
+  if (!s || /настоящ|н\.\s?в|сейчас|present/i.test(s)) { const d = new Date(); return d.getFullYear() * 12 + d.getMonth(); }
+  const y = s.match(/\d{4}/);
+  if (!y) return null;
+  const mm = s.match(/(\d{1,2})[./]\d{4}/), w = s.toLowerCase().match(/[а-яё]+/);
+  return +y[0] * 12 + (mm ? mm[1] - 1 : w ? Math.max(0, MONS.findIndex(x => w[0].startsWith(x))) : 0);
+}
+function months(period) {
+  const [a, b] = period.split(/\s[—–-]\s?|[—–]|(?<=\d)-(?=\d|\s)/), s = ym(a), e = ym(b);
+  return s !== null && e !== null && e >= s ? e - s + 1 : 0;
+}
+// склеить строки, разорванные переносом (следующая начинается со строчной)
+function unwrap(a) {
+  const r = [];
+  a.forEach(l => { l = l.replace(/ {2,}/g, ' '); if (r.length && /^[a-zа-яё(«"]/.test(l) && !/[.!?:;]$/.test(r[r.length - 1])) r[r.length - 1] += ' ' + l; else r.push(l); });
+  return r;
+}
+function parseResume(t) {
+  const L = t.replace(/[  ]/g, ' ').split('\n').map(s => s.replace(/\t/g, '  ').trim()).filter(Boolean);
+  const B = { exp: [], skills: [], about: [], edu: [], title: [], skip: [] };
+  let cur = null, expHead = '', topEnd = L.length;
+  L.forEach((l, i) => {
+    const s = l.length < 50 && SEC.find(([, re]) => re.test(l));
+    if (s) { cur = s[0]; if (cur === 'exp') expHead = l; if (cur !== 'title' && cur !== 'skip' && topEnd === L.length) topEnd = i; }
+    else if (cur) B[cur].push(l);
+  });
+  const top = L.slice(0, topEnd), topText = top.join('\n'), all = L.join('\n');
+  const fio = top.slice(0, 60).find(l => /^[А-ЯЁ][а-яё]+(-[А-ЯЁ][а-яё]+)?( [А-ЯЁ][а-яё]+(-[А-ЯЁ][а-яё]+)?){1,2}$/.test(l)) || '';
+  let title = B.title.find(l => !/\d|₽|руб/i.test(l)) || '';
+  const si = L.findIndex(l => /^специализаци/i.test(l));
+  for (let j = si - 1; !title && j >= 0 && j > si - 4; j--) if (!/\d|₽|руб|:/i.test(L[j])) title = L[j];
+  if (!title && fio) title = top.slice(top.indexOf(fio) + 1).find(l => l.length < 80 && !/\d|@|:|мужчина|женщина/i.test(l)) || '';
+  const sal = topText.match(/(\d[\d ]{2,})\s*(₽|руб)/i), ph = all.match(/(?:\+7|\b8)[\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}/),
+    em = all.match(/[\w.+-]+@[\w-]+\.[\w.-]+/), city = all.match(/(?:проживает|город проживания|город|местоположение)\s*:\s*([^,\n]+)/i);
+
+  const raw = [];
+  for (let i = 0; i < B.exp.length; i++) {
+    let l = B.exp[i];
+    if (l.length < 70 && RE_PERIOD.test(l)) {
+      if (/[—–-]$/.test(l) && B.exp[i + 1]) l += ' ' + B.exp[++i];
+      raw.push({ period: l.replace(/\s*\(?\d+\s*(год|лет|месяц).*$/i, '').trim(), rest: [] });
+    } else if (raw.length && !RE_DUR.test(l)) raw[raw.length - 1].rest.push(l);
+  }
+  const jobs = raw.map(({ period, rest }) => {
+    let k = rest.findIndex((l, i) => i > 0 && l.length < 80 && ROLE.test(l) && !SITE.test(l) && !/^•/.test(l));
+    if (k < 0) { k = 1; while (k < rest.length - 1 && SITE.test(rest[k])) k++; }
+    return { company: rest[0] || '', role: rest[k] || '', period, text: unwrap(rest.slice(k + 1)).join('\n') };
+  });
+  const ey = expHead.match(/(\d+)\s*(год|лет)/i);
+
+  const edu = [];
+  B.edu.forEach(l => {
+    if (/^\d{4}$/.test(l) || !edu.length) edu.push(l);
+    else edu[edu.length - 1] += (/^\d{4}$/.test(edu[edu.length - 1]) ? ' — ' : ', ') + l;
+  });
+  return {
+    fio, title: title.replace(/ {2,}/g, ' '), city: city ? city[1].trim() : '', salary: sal ? +sal[1].replace(/ /g, '') : '',
+    phone: ph ? ph[0] : '', email: em ? em[0] : '',
+    about: unwrap(B.about).join('\n'),
+    skills: [...new Set(B.skills.flatMap(l => l.split(/ {2,}|[,;•·|]/)).map(s => s.trim()).filter(s => s && s.length < 60))],
+    edu, jobs,
+    expYears: ey ? +ey[1] : Math.floor(jobs.reduce((s, j) => s + months(j.period), 0) / 12) || ''
+  };
+}
+
+function impOpen() {
+  imp = { r: profR, text: '', p: null };
+  const el = document.createElement('div'); el.id = 'imp';
+  el.innerHTML = `<div class="imp-box" role="dialog" aria-modal="true" aria-label="Импорт резюме"><button class="tour-x" data-act="impClose" aria-label="Закрыть">✕</button><div id="impBody"></div></div>`;
+  document.body.append(el); impStep1();
+}
+function impStep1() {
+  $('#impBody').innerHTML = `<h2>Импорт резюме</h2>
+    <label>Куда импортировать</label><select id="impR">${Object.entries(RN).map(([r, n]) => `<option value="${r}" ${r === imp.r ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    <label>Текст резюме <span class="hint">откройте своё резюме на hh.ru, SuperJob или Хабр Карьере, нажмите Ctrl+A, затем Ctrl+C и вставьте сюда</span></label>
+    <textarea id="impText" style="min-height:200px">${esc(imp.text)}</textarea>
+    <div class="row"><button class="pri" data-act="impParse">Распознать</button><button data-act="impFile">Загрузить файл</button><span class="mut">PDF, DOCX, RTF или TXT — как скачивает hh.ru</span></div>
+    <div class="err" id="impErr"></div>`;
+  $('#impText').focus();
+}
+function impStep2() {
+  const p = imp.p, got = [p.fio, p.title, p.about, p.jobs.length, p.skills.length].filter(Boolean).length;
+  $('#impBody').innerHTML = `<h2>Что распознано</h2>
+    <div class="mut">${esc(RN[imp.r])}. ${got < 2 ? 'Почти ничего не распознано — проверьте, что вставлен весь текст резюме. ' : ''}Проверьте и поправьте поля; пустое поле — распознать не удалось.</div>
+    <div data-prof="imp">${profFields(p, 'imp')}</div>
+    <div class="row"><button class="pri" data-act="impSave">Сохранить в профиль</button><button data-act="impBack">Назад</button></div>`;
+  $('#imp').scrollTop = 0;
+}
+function impRead() { imp.p = readProf($('[data-prof=imp]')); }
+
+// Форма профиля: общая для окна импорта (r = 'imp') и карточки в «Настройках» (r = 'r1' / 'r2')
+const EMPTYP = () => ({ fio: '', title: '', city: '', salary: '', phone: '', email: '', expYears: '', about: '', skills: [], jobs: [], edu: [] });
+function profFields(p, r) {
+  const f = (k, t, type = 'text') => `<div><label>${t}</label><input data-pf="${k}" type="${type}" value="${esc(p[k])}"></div>`;
+  return `<div class="grid2">${f('fio', 'ФИО')}${f('title', 'Желаемая должность')}${f('city', 'Город')}${f('salary', 'Зарплата, ₽', 'number')}${f('phone', 'Телефон')}${f('email', 'Почта')}${f('expYears', 'Опыт, лет', 'number')}</div>
+    <label>О себе</label><textarea data-pf="about">${esc(p.about)}</textarea>
+    <label>Навыки <span class="hint">через запятую</span></label><textarea data-pf="skills" style="min-height:70px">${esc(p.skills.join(', '))}</textarea>
+    <label>Опыт работы <span class="hint">${p.jobs.length ? 'мест: ' + p.jobs.length : 'не указан'}</span></label>
+    ${p.jobs.map((j, i) => `<div class="imp-job"><div class="grid2">${[['company', 'Компания'], ['role', 'Должность'], ['period', 'Период']].map(([k, t]) => `<div><label>${t}</label><input data-pj="${k}" value="${esc(j[k])}"></div>`).join('')}</div>
+      <label>Обязанности и достижения</label><textarea data-pj="text">${esc(j.text)}</textarea>
+      <div class="row"><button data-act="profDelJob" data-id="${r}:${i}">Удалить место</button></div></div>`).join('')}
+    <div class="row"><button data-act="profAddJob" data-id="${r}">Добавить место работы</button></div>
+    <label>Образование <span class="hint">по одному в строке</span></label><textarea data-pf="edu" style="min-height:70px">${esc(p.edu.join('\n'))}</textarea>`;
+}
+function readProf(box) {
+  const p = {};
+  box.querySelectorAll('[data-pf]').forEach(e => p[e.dataset.pf] = e.value.trim());
+  p.salary = +p.salary || ''; p.expYears = +p.expYears || '';
+  p.skills = p.skills.split(/[,\n]/).map(s => s.trim()).filter(Boolean);
+  p.edu = p.edu.split('\n').map(s => s.trim()).filter(Boolean);
+  p.jobs = [...box.querySelectorAll('.imp-job')].map(j => Object.fromEntries([...j.querySelectorAll('[data-pj]')].map(e => [e.dataset.pj, e.value.trim()])));
+  return p;
+}
+function profEdit(r, fn) {
+  const box = $(`[data-prof=${r}]`), p = readProf(box);
+  fn(p); box.innerHTML = profFields(p, r);
+  if (r === 'imp') imp.p = p;
+}
+
 // Обучение: подсветка элемента и карточка «Шаг N из M»
 const TOUR = [
-  { title: 'Добро пожаловать', text: 'Короткое обучение из 7 шагов: как искать вакансии, откликаться и вести учёт. Его можно пропустить и запустить снова кнопкой «?» вверху.' },
+  { title: 'Добро пожаловать', text: 'Короткое обучение из 8 шагов: как искать вакансии, откликаться и вести учёт. Его можно пропустить и запустить снова кнопкой «?» вверху.' },
   { tab: 'feed', target: '#tLinks', title: 'Поиск на hh.ru', text: 'Каждая ссылка открывает на hh.ru свежие удалённые вакансии по одной фразе. Фразы и свежесть меняются в «Настройках».' },
   { tab: 'feed', target: '#tAdd', title: 'Добавить вакансию', text: 'Понравилась вакансия — скопируйте её ссылку с hh.ru и добавьте сюда. Если в тексте есть стоп-слова или зарплата ниже минимума, приложение предупредит.' },
   { tab: 'feed', target: '#tFeed', title: 'Лента и письма', text: 'Добавленные вакансии появляются ниже, у каждой готово сопроводительное письмо. «Скопировать письмо и открыть вакансию» — вставьте письмо в отклик на hh.ru, затем нажмите «Откликнулась».' },
   { tab: 'track', target: '.stats', title: 'Трекер', text: 'Здесь все отклики: статус, дата, заметки и статистика — сколько откликов за неделю и сколько приглашений.' },
-  { tab: 'set', target: '#tTpl', title: 'Письма и факты', text: 'Шаблоны писем для двух резюме и факты из опыта. В письмо сами попадают 1–2 факта, подходящих к вакансии. Замените текст в [квадратных скобках] на свой.' },
+  { tab: 'set', target: '#tImp', title: 'Профиль из резюме', text: 'Загрузите резюме файлом (PDF, DOCX, RTF, TXT) или вставьте текст — приложение само заполнит имя, должность, опыт и последнее место работы. Проверьте поля и сохраните.' },
+  { tab: 'set', target: '#tTpl', title: 'Письма и факты', text: 'Шаблоны писем для двух резюме и факты из опыта. В письмо сами попадают 1–2 факта, подходящих к вакансии, а подстановки вроде {имя} и {должность_резюме} берутся из профиля.' },
   { tab: 'set', target: '#syncBox', title: 'Синхронизация', text: 'Войдите через Google, чтобы данные были одинаковыми на телефоне и компьютере. Приложение видит только свой скрытый файл на Диске.' }
 ];
 let tour = null;
@@ -603,6 +908,7 @@ function tourLayout() {
 }
 addEventListener('resize', tourLayout);
 addEventListener('scroll', tourLayout, { passive: true });
+addEventListener('keydown', e => { if (e.key === 'Escape' && imp) acts.impClose(); });
 addEventListener('keydown', e => {
   if (!tour) return;
   if (e.key === 'Escape') tourEnd();
@@ -620,6 +926,7 @@ document.addEventListener('change', e => {
   const el = e.target, f = el.dataset.f;
   if (!f) return;
   if (f === 'trackFilter') { trackFilter = el.value; return render(); }
+  if (f === 'profR') { profR = el.value; document.querySelectorAll('#tImp [data-prof]').forEach(b => b.hidden = b.dataset.prof !== profR); return; }
   const v = S.vacancies[el.dataset.id];
   if (!v) return;
   if (f === 'resume') v.resume = +el.value;
@@ -628,6 +935,15 @@ document.addEventListener('change', e => {
   v.upd = Date.now();
   save();
   if (f !== 'note' && f !== 'appliedAt') render();
+});
+$('#impFileIn').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file || !imp) return;
+  const b = $('#imp [data-act=impFile]');
+  b.disabled = true; b.textContent = 'Читаю файл…';
+  try { imp.text = await fileText(file); acts.impParse('file'); }
+  catch (err) { impStep1(); $('#impErr').textContent = 'Не удалось прочитать файл: ' + err.message; }
 });
 $('#importFile').addEventListener('change', async e => {
   const file = e.target.files[0];

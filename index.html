@@ -498,7 +498,7 @@ function viewSet() {
     <div class="card" id="tImp"><h2>Профиль из резюме</h2>
       <div class="mut">Импорт берёт имя, должность, опыт и навыки из резюме на hh.ru и других сайтах, чтобы письма заполнялись сами. Данные хранятся только в этом браузере и на вашем Google Диске.</div>
       <div class="row"><select class="inl" data-f="profR">${Object.entries(RN).map(([r, n]) => `<option value="${r}" ${r === profR ? 'selected' : ''}>${n}</option>`).join('')}</select><button class="pri" data-act="impOpen">Импорт резюме</button></div>
-      ${['r1', 'r2'].map(r => `<div data-prof="${r}" ${r === profR ? '' : 'hidden'}>${S.profile?.[r] ? profFields(S.profile[r], r)
+      ${['r1', 'r2'].map(r => `<div data-prof="${r}" ${r === profR ? '' : 'hidden'}>${S.profile?.[r] ? profFields(S.profile[r], r) + `<div class="row"><button data-act="profDel" data-id="${r}">Удалить профиль</button></div>`
         : `<div class="mut" style="margin-top:10px">Профиль не заполнен. Импортируйте резюме или заполните вручную.</div><div class="row"><button data-act="profNew" data-id="${r}">Заполнить вручную</button></div>`}</div>`).join('')}
     </div>
     <div class="card" id="tTpl"><h2>Письма</h2>
@@ -582,6 +582,11 @@ const acts = {
     el.value = el.value.replace(/\s*$/, '\n') + drafts[i];
     $(`[data-act=factAdd][data-id="${i}"]`).closest('.row').remove();
     toast('Факт добавлен — нажмите «Сохранить настройки»');
+  },
+  profDel(r) {
+    if (!confirm(`Удалить профиль «${RN[r]}»? Подстановки в письмах для этого резюме станут пустыми.`)) return;
+    const { [r]: _, ...rest } = S.profile || {};
+    S.profile = rest; S.setUpd = Date.now(); save(); render(); toast('Профиль удалён: ' + RN[r]);
   },
   profNew(r) { $(`[data-prof=${r}]`).innerHTML = profFields(EMPTYP(), r); },
   impSave() {
@@ -707,7 +712,7 @@ const PD = `(?:${MON}\\s+\\d{4}|\\d{1,2}[./]\\d{4}|\\d{4})`;
 // «Март 2021 — по настоящее время. ООО «Ромашка». Менеджер.» в одной строке
 const RE_PLINE = new RegExp(`^(${PD}\\s*[—–-]\\s*(?:${PD}|(?:по\\s+)?настоящее\\s+время|н\\.\\s?в\\.?|сейчас|present))\\s*[.,:;]?\\s+(.+)$`, 'i');
 // колонтитулы при печати в PDF: дата и время, путь файла, номер страницы
-const RE_JUNK = /file:\/\/\/|^резюме$|^\d+\s*(\/|из)\s*\d+$|^\d{1,2}\.\d{1,2}\.\d{2,4},?\s+\d{1,2}:\d{2}(\s|$)/i;
+const RE_JUNK = /file:\/\/\/|^резюме$|резюме обновлено|^\d+\s*(\/|из)\s*\d+$|^\d{1,2}\.\d{1,2}\.\d{2,4},?\s+\d{1,2}:\d{2}(\s|$)/i;
 const RE_INLINE = /^(желаемая должность|обо мне|о себе|ключевые навыки|навыки|профессиональные навыки)\s*:\s*(.+)$/i;
 const SEC = [
   ['exp', /^опыт работы(\s*[—–-]?\s*\d.*)?\s*:?$/i],
@@ -753,6 +758,8 @@ function parseResume(t) {
   const si = L.findIndex(l => /^специализаци/i.test(l));
   for (let j = si - 1; !title && j >= 0 && j > si - 4; j--) if (!/\d|₽|руб|:/i.test(L[j])) title = L[j];
   if (!title && fio) title = top.slice(top.indexOf(fio) + 1).find(l => l.length < 80 && !/\d|@|:|мужчина|женщина/i.test(l)) || '';
+  // продолжение должности на следующей строке: «… (Account manager)» / «в IT / SaaS»
+  for (let j = L.indexOf(title) + 1; title && j > 0 && j < L.length && L[j].length < 40 && /^[a-zа-яё]/.test(L[j]); j++) title += ' ' + L[j];
   const sal = topText.match(/(\d[\d ]{2,})\s*(₽|руб)/i), ph = all.match(/(?:\+7|\b8)[\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}/),
     em = all.match(/[\w.+-]+@[\w-]+\.[\w.-]+/), city = all.match(/(?:проживает|город проживания|город|местоположение)\s*:\s*([^,\n]+)/i);
 
@@ -775,8 +782,9 @@ function parseResume(t) {
 
   const edu = [];
   B.edu.forEach(l => {
+    if (/^(высшее|среднее( специальное| профессиональное)?|неоконченное высшее|бакалавр|магистр)$/i.test(l)) return;
     if (/^\d{4}$/.test(l) || !edu.length) edu.push(l);
-    else edu[edu.length - 1] += (/^\d{4}$/.test(edu[edu.length - 1]) ? ' — ' : ', ') + l;
+    else edu[edu.length - 1] += (/^\d{4}$/.test(edu[edu.length - 1]) ? ' — ' : /^[a-zа-яё]/.test(l) ? ' ' : ', ') + l;
   });
   return {
     fio, title: title.replace(/ {2,}/g, ' '), city: city ? city[1].trim() : '', salary: sal ? +sal[1].replace(/ /g, '') : '',
@@ -952,7 +960,7 @@ $('#impFileIn').addEventListener('change', async e => {
   if (!file || !imp) return;
   if ($('#impR')) imp.r = $('#impR').value;
   const b = $('#imp [data-act=impFile]');
-  b.disabled = true; b.textContent = 'Читаю файл…';
+  if (b) { b.disabled = true; b.textContent = 'Читаю файл…'; }
   try { imp.text = await fileText(file); acts.impParse('file'); }
   catch (err) { impStep1(); $('#impErr').textContent = 'Не удалось прочитать файл: ' + err.message; }
 });

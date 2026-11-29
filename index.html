@@ -703,6 +703,12 @@ async function fileText(f) {
 const MON = '(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-яё]*';
 const RE_PERIOD = new RegExp(`^(?:${MON}\\s+\\d{4}|\\d{1,2}[./]\\d{4}|\\d{4})\\s*[—–-]`, 'i');
 const RE_DUR = /^\(?\d+\s*(год|лет|месяц)/i;
+const PD = `(?:${MON}\\s+\\d{4}|\\d{1,2}[./]\\d{4}|\\d{4})`;
+// «Март 2021 — по настоящее время. ООО «Ромашка». Менеджер.» в одной строке
+const RE_PLINE = new RegExp(`^(${PD}\\s*[—–-]\\s*(?:${PD}|(?:по\\s+)?настоящее\\s+время|н\\.\\s?в\\.?|сейчас|present))\\s*[.,:;]?\\s+(.+)$`, 'i');
+// колонтитулы при печати в PDF: дата и время, путь файла, номер страницы
+const RE_JUNK = /file:\/\/\/|^\d+\s*(\/|из)\s*\d+$|^\d{1,2}\.\d{1,2}\.\d{2,4},?\s+\d{1,2}:\d{2}(\s|$)/i;
+const RE_INLINE = /^(желаемая должность|обо мне|о себе|ключевые навыки|навыки|профессиональные навыки)\s*:\s*(.+)$/i;
 const SEC = [
   ['exp', /^опыт работы(\s*[—–-]?\s*\d.*)?\s*:?$/i],
   ['skills', /^(ключевые навыки|навыки|профессиональные навыки)\s*:?$/i],
@@ -732,7 +738,8 @@ function unwrap(a) {
   return r;
 }
 function parseResume(t) {
-  const L = t.replace(/[  ]/g, ' ').split('\n').map(s => s.replace(/\t/g, '  ').trim()).filter(Boolean);
+  const L = t.replace(/[  ]/g, ' ').split('\n').map(s => s.replace(/\t/g, '  ').trim()).filter(l => l && !RE_JUNK.test(l))
+    .flatMap(l => { const m = l.match(RE_INLINE); return m ? [m[1], m[2]] : [l]; });
   const B = { exp: [], skills: [], about: [], edu: [], title: [], skip: [] };
   let cur = null, expHead = '', topEnd = L.length;
   L.forEach((l, i) => {
@@ -752,7 +759,9 @@ function parseResume(t) {
   const raw = [];
   for (let i = 0; i < B.exp.length; i++) {
     let l = B.exp[i];
-    if (l.length < 70 && RE_PERIOD.test(l)) {
+    const pm = l.match(RE_PLINE);
+    if (pm) raw.push({ period: pm[1].trim(), rest: pm[2].split(/\.\s+(?=[А-ЯЁA-Z«"])/).map(s => s.trim().replace(/\.$/, '')).filter(Boolean) });
+    else if (l.length < 70 && RE_PERIOD.test(l)) {
       if (/[—–-]$/.test(l) && B.exp[i + 1]) l += ' ' + B.exp[++i];
       raw.push({ period: l.replace(/\s*\(?\d+\s*(год|лет|месяц).*$/i, '').trim(), rest: [] });
     } else if (raw.length && !RE_DUR.test(l)) raw[raw.length - 1].rest.push(l);
@@ -780,6 +789,7 @@ function parseResume(t) {
 }
 
 function impOpen() {
+  $('#imp')?.remove();
   imp = { r: profR, text: '', p: null };
   const el = document.createElement('div'); el.id = 'imp';
   el.innerHTML = `<div class="imp-box" role="dialog" aria-modal="true" aria-label="Импорт резюме"><button class="tour-x" data-act="impClose" aria-label="Закрыть">✕</button><div id="impBody"></div></div>`;
@@ -940,6 +950,7 @@ $('#impFileIn').addEventListener('change', async e => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file || !imp) return;
+  if ($('#impR')) imp.r = $('#impR').value;
   const b = $('#imp [data-act=impFile]');
   b.disabled = true; b.textContent = 'Читаю файл…';
   try { imp.text = await fileText(file); acts.impParse('file'); }

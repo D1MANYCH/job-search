@@ -170,6 +170,8 @@ function merge(s) {
   return { ...d, ...s, settings: { ...d.settings, ...(s.settings || {}) }, templates: { ...d.templates, ...(s.templates || {}) }, vacancies: s.vacancies || {} };
 }
 function save() { localStorage.setItem(KEY, JSON.stringify(S)); syncSchedule(); }
+// Другая вкладка сохранила данные — берём их, иначе наш следующий save() затрёт её изменения
+addEventListener('storage', e => { if (e.key === KEY && e.newValue) try { S = merge(JSON.parse(e.newValue)); render(); } catch (err) {} });
 
 // Синхронизация через Google Диск: файл в скрытой папке приложения (drive.appdata)
 const SYNC = {

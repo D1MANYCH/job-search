@@ -1,0 +1,349 @@
+// ==UserScript==
+// @name         Автоотклик hh.ru
+// @namespace    d1manych-job-search
+// @version      0.1
+// @description  Автоотклик на вакансии hh.ru по категориям с письмом из резюме (данные из приложения «Поиск удалённой работы»)
+// @match        https://hh.ru/*
+// @match        https://*.hh.ru/*
+// @match        https://d1manych.github.io/job-search/*
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @run-at       document-idle
+// ==/UserScript==
+(function () {
+'use strict';
+
+const DAY_LIMIT = 30, PAUSE_MIN = 10, PAUSE_MAX = 20, SEARCH_PAGES = 2;
+const DEF_CATS = `Менеджер по клиентам | 1 | account manager; менеджер по работе с клиентами IT; customer success; клиентский менеджер
+Продажи IT/SaaS | 2 | менеджер по продажам SaaS; менеджер по продажам IT-услуг; менеджер Битрикс24; менеджер Яндекс 360
+Техподдержка | 1 | специалист технической поддержки; специалист клиентской поддержки
+Тендеры | 2 | специалист по тендерам IT; тендерный специалист`;
+// какой текст ищем в названии резюме на hh.ru для «Резюме 1/2» приложения
+const RES_KEY = { 1: 'account manager', 2: 'продаж' };
+
+const get = (k, d) => GM_getValue(k, d), set = (k, v) => GM_setValue(k, v);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const today = () => new Date().toISOString().slice(0, 10);
+const low = s => (s || '').toLowerCase();
+
+// ---------- страница приложения: забираем настройки, резюме и шаблоны ----------
+if (location.host === 'd1manych.github.io') {
+  try {
+    const s = JSON.parse(localStorage.getItem('jobsApp'));
+    if (s) {
+      set('app', { settings: s.settings, templates: s.templates, facts: s.facts, profile: s.profile, ts: Date.now() });
+      const n = document.createElement('div');
+      n.textContent = 'Автоотклик: настройки и резюме переданы в скрипт';
+      n.style.cssText = 'position:fixed;bottom:16px;left:16px;z-index:99999;background:#2e7d32;color:#fff;padding:8px 12px;border-radius:8px;font:14px sans-serif';
+      document.body.append(n); setTimeout(() => n.remove(), 4000);
+    }
+  } catch (e) {}
+  return;
+}
+
+// ---------- письмо (перенесено из приложения: letter/pickFacts/factDrafts/profSub) ----------
+const TPL_PH = ['У меня {опыт_лет} опыта работы с клиентами, последнее место — {последнее_место}.', 'У меня {опыт_лет} опыта в продажах, последнее место — {последнее_место}.'];
+const ACH = /\d|увелич|рост|вырос|выполн|привлек|снизи|сократ|запуст|внедр|заключ|удерж|победи|лучш|открыл|налади|построи/i;
+const STOPW = new Set(['более', 'менее', 'также', 'около', 'через', 'после', 'всего', 'который', 'которые', 'которых', 'между', 'своих', 'своей', 'своего']);
+const stem = w => w.replace(/(ами|ями|ого|его|ому|ему|ыми|ими|ых|их|ах|ях|ов|ев|ей|ий|ый|ой|ая|яя|ое|ее|ые|ие|ам|ям|ом|ем|ую|юю|а|я|о|е|ы|и|у|ю|ь)$/, '');
+const plural = (n, a, b, c) => { const m = n % 100, k = n % 10; return m > 10 && m < 20 ? c : k === 1 ? a : k > 1 && k < 5 ? b : c; };
+const textOf = v => `${v.title} ${v.company} ${v.req || ''}`.toLowerCase();
+
+function parseFacts(src) {
+  return (src || '').split('\n').map(l => l.split('|')).filter(p => p.length > 1).map(([k, ...t]) => ({
+    keys: k.split(',').map(x => x.trim().toLowerCase()).filter(Boolean), text: t.join('|').trim()
+  }));
+}
+function factDrafts(A) {
+  const have = low(A.facts), out = [];
+  ['r1', 'r2'].forEach((r, n) => (A.profile?.[r]?.jobs || []).forEach(j => (j.text || '').split(/\n|(?<=[.!?])\s+/).forEach(s => {
+    s = s.replace(/^[-–—•*\s]+/, '').trim();
+    if (s.length < 20 || s.length > 250 || !ACH.test(s) || have.includes(low(s)) || out.some(d => d.endsWith('| ' + s))) return;
+    const keys = [...new Set((low(s).match(/[a-zа-яё]{5,}/g) || []).filter(w => !STOPW.has(w)).map(stem))].slice(0, 4);
+    out.push(['#' + (n + 1), ...keys].join(', ') + ' | ' + s);
+  })));
+  return out.slice(0, 12);
+}
+function pickFacts(A, v, r) {
+  const txt = textOf(v), F = [...parseFacts(A.facts), ...parseFacts(factDrafts(A).join('\n')).filter(f => f.keys.includes('#' + r))]
+    .filter(f => !f.text.startsWith('['));
+  const out = F.map((f, i) => ({ f, i, s: f.keys.filter(k => k[0] !== '#' && txt.includes(k)).length }))
+    .filter(x => x.s > 0).sort((a, b) => b.s - a.s || a.i - b.i).slice(0, 2).map(x => x.f.text);
+  for (const f of F) {
+    if (out.length >= 2) break;
+    if (f.keys.includes('#' + r) && !out.includes(f.text)) out.push(f.text);
+  }
+  return out;
+}
+function profVals(p = {}) {
+  const w = (p.fio || '').split(/\s+/).filter(Boolean), j = p.jobs?.[0];
+  const role = j?.role ? (/^[А-ЯЁA-Z][а-яёa-z]/.test(j.role) ? j.role[0].toLowerCase() + j.role.slice(1) : j.role) : '';
+  return {
+    имя: w.length === 3 ? `${w[1]} ${w[0]}` : w.join(' '),
+    о_себе: p.about || '', должность_резюме: p.title || '',
+    опыт_лет: p.expYears ? `${p.expYears} ${plural(p.expYears, 'год', 'года', 'лет')}` : '',
+    последнее_место: j ? [role, j.company].filter(Boolean).join(' в ') : ''
+  };
+}
+function letter(A, v, r) {
+  let t = (A.templates?.['r' + r] || '').replace(/\[Имя Фамилия\]/g, '{имя}').replace(/\[1–2 предложения[^\]]*\]/g, TPL_PH[r - 1])
+    .replaceAll('{компания}', v.company || 'вашей компании').replaceAll('{должность}', v.title)
+    .replaceAll('{факты}', pickFacts(A, v, r).map(f => '— ' + f).join('\n'));
+  const p = A.profile?.['r' + r] || {};
+  for (const [k, val] of Object.entries(profVals(p))) t = t.replaceAll(`{${k}}`, val || `[${k}]`);
+  // «рад(а)» → по полу: из профиля, иначе по отчеству
+  const sx = p.sex || (/[а-яё](вна|чна|кызы)(?=\s|$)/i.test(p.fio || '') ? 'ж' : /[а-яё](ич|оглы)(?=\s|$)/i.test(p.fio || '') ? 'м' : '');
+  if (sx) t = t.replace(/([а-яё])\(а\)/gi, (m, c) => c + (sx === 'ж' ? 'а' : ''));
+  return t.replace(/\n{3,}/g, '\n\n').trim();
+}
+// письмо годится, только если не осталось заглушек
+const letterOk = t => t && !/\[[^\]]{3,}\]|\{[а-я_]+\}/.test(t);
+
+// ---------- фильтры ----------
+function salaryTop(text) {
+  const xs = [...(text || '').matchAll(/(\d[\d\s  ]*\d)(?=[^\d]{0,15}₽)/g)].map(m => +m[1].replace(/\D/g, '')).filter(n => n >= 1000);
+  return xs.length ? Math.max(...xs) : 0;
+}
+function rejectReason(A, v) {
+  const t = textOf(v);
+  const hits = (A.settings?.stop || []).filter(w => w && t.includes(low(w)));
+  if (hits.length) return 'стоп-слова: ' + hits.join(', ');
+  const top = salaryTop(v.salaryText), min = A.settings?.minSalary || 0;
+  if (top && min && top < min) return `зарплата ${top.toLocaleString('ru-RU')} ₽ ниже минимума`;
+  return '';
+}
+
+// ---------- состояние ----------
+const cats = () => (get('cats', DEF_CATS)).split('\n').map(l => l.split('|').map(x => x.trim())).filter(p => p.length >= 3 && p[0])
+  .map(([name, res, ph]) => ({ name, res: res === '2' ? 2 : 1, phrases: ph.split(';').map(x => x.trim()).filter(Boolean) }));
+const run = () => get('run', { active: false });
+const setRun = r => set('run', r);
+function counter() { const c = get('count', { d: today(), n: 0 }); return c.d === today() ? c : { d: today(), n: 0 }; }
+function addLog(e) { const l = get('log', []); l.push({ t: new Date().toISOString(), ...e }); set('log', l.slice(-2000)); draw(); }
+const done = () => new Set(get('done', []));
+function markDone(id) { const d = get('done', []); if (!d.includes(id)) { d.push(id); set('done', d.slice(-5000)); } }
+
+// ---------- сбор вакансий ----------
+async function fetchDoc(url) {
+  const r = await fetch(url, { credentials: 'include' });
+  return new DOMParser().parseFromString(await r.text(), 'text/html');
+}
+async function appliedIds() {
+  const ids = new Set();
+  for (let p = 0; p < 10; p++) {
+    const d = await fetchDoc(`/applicant/negotiations?page=${p}`);
+    const items = d.querySelectorAll('[data-qa="negotiations-item"]');
+    items.forEach(i => { const m = i.querySelector('a[href*="/vacancy/"]')?.getAttribute('href').match(/vacancy\/(\d+)/); if (m) ids.add(m[1]); });
+    if (!items.length || !d.querySelector('[data-qa="pager-next"]')) break;
+    await sleep(1500);
+  }
+  return ids;
+}
+async function buildQueue(A, selected) {
+  status('Собираю вакансии…');
+  const skip = done(), applied = await appliedIds(), seen = new Set(), q = [];
+  applied.forEach(id => skip.add(id));
+  const period = Math.min(A.settings?.period || 3, 7);
+  for (const c of cats().filter(c => selected.includes(c.name))) {
+    for (const ph of c.phrases) {
+      for (let p = 0; p < SEARCH_PAGES; p++) {
+        const d = await fetchDoc(`/search/vacancy?text=${encodeURIComponent(ph)}&work_format=REMOTE&area=113&search_period=${period}&order_by=publication_time&page=${p}`);
+        const cards = [...d.querySelectorAll('[data-qa~="vacancy-serp__vacancy"]')];
+        for (const card of cards) {
+          const id = card.querySelector('a[data-qa="serp-item__title"]')?.getAttribute('href')?.match(/vacancy\/(\d+)/)?.[1];
+          if (!id || seen.has(id) || skip.has(id)) continue;
+          seen.add(id);
+          if (!card.querySelector('[data-qa="vacancy-serp__vacancy_response"]') || /Вы откликнулись/i.test(card.textContent)) continue;
+          q.push({
+            id, cat: c.name, res: c.res,
+            title: card.querySelector('[data-qa="serp-item__title-text"]')?.textContent.trim() || '',
+            company: card.querySelector('[data-qa="vacancy-serp__vacancy-employer-text"]')?.textContent.trim() || '',
+            salaryText: card.textContent
+          });
+        }
+        if (!cards.length || !d.querySelector('[data-qa="pager-next"]')) break;
+        await sleep(2000 + Math.random() * 2000);
+      }
+    }
+  }
+  return q;
+}
+
+// ---------- цикл ----------
+async function start(dry) {
+  const A = get('app');
+  if (!A?.templates) return alert('Сначала откройте приложение d1manych.github.io/job-search с установленным скриптом — оттуда берутся резюме и шаблоны.');
+  const selected = [...document.querySelectorAll('#aaCats input:checked')].map(i => i.value);
+  if (!selected.length) return alert('Отметьте хотя бы одну категорию.');
+  setRun({ active: true, dry, selected, queue: [], nextAt: 0 });
+  draw(); tick();
+}
+function stop(why) { setRun({ ...run(), active: false, current: null }); if (why) addLog({ status: 'остановлено: ' + why }); draw(); }
+
+let busy = false;
+async function tick() {
+  const r = run();
+  if (!r.active || busy) return;
+  if (r.current) return handleForm(); // на странице отклика — продолжаем
+  if (Date.now() < r.nextAt) return draw();
+  if (counter().n >= DAY_LIMIT) { draw(); return status(`Лимит ${DAY_LIMIT} на сегодня. Продолжу завтра.`); }
+  busy = true;
+  try {
+    const A = get('app');
+    if (!r.queue.length) {
+      r.queue = await buildQueue(A, r.selected);
+      setRun(r);
+      if (!r.queue.length) { r.nextAt = Date.now() + 60 * 60e3; setRun(r); return status('Новых вакансий нет, проверю через час.'); }
+    }
+    while (r.queue.length) {
+      const v = r.queue.shift();
+      const d = await fetchDoc(`/vacancy/${v.id}`);
+      v.req = d.querySelector('[data-qa="vacancy-description"]')?.textContent || '';
+      v.salaryText = d.querySelector('[data-qa="vacancy-salary"]')?.textContent || '';
+      const why = rejectReason(A, v);
+      if (why) { markDone(v.id); addLog({ id: v.id, title: v.title, company: v.company, cat: v.cat, status: 'пропуск: ' + why }); setRun(r); await sleep(1500); continue; }
+      v.letter = letter(A, v, v.res);
+      if (!letterOk(v.letter)) { stop('в письме остались заглушки — заполните профиль резюме в приложении'); return; }
+      r.current = v; setRun(r);
+      location.href = `/applicant/vacancy_response?vacancyId=${v.id}`;
+      return;
+    }
+    setRun(r);
+  } catch (e) { addLog({ status: 'ошибка: ' + e.message }); r.nextAt = Date.now() + 5 * 60e3; setRun(r); }
+  finally { busy = false; draw(); }
+}
+
+async function waitFor(fn, ms = 15000) {
+  for (let t = 0; t < ms; t += 300) { const x = fn(); if (x) return x; await sleep(300); }
+  return null;
+}
+function setValue(el, val) {
+  const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, val);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+const isCaptcha = () => /captcha|капч/i.test(document.body.innerText.slice(0, 5000)) || document.querySelector('[data-qa*="captcha"], iframe[src*="captcha"]');
+
+async function handleForm() {
+  const r = run(), v = r.current;
+  if (busy) return; busy = true;
+  const finish = (status, ok) => {
+    markDone(v.id);
+    addLog({ id: v.id, title: v.title, company: v.company, cat: v.cat, resume: v.res, status });
+    if (ok) { const c = counter(); c.n++; set('count', c); }
+    const nr = run();
+    nr.current = null;
+    nr.nextAt = ok ? Date.now() + (PAUSE_MIN + Math.random() * (PAUSE_MAX - PAUSE_MIN)) * 60e3 : Date.now() + 20e3;
+    setRun(nr);
+  };
+  try {
+    if (!location.pathname.startsWith('/applicant/vacancy_response') && !location.pathname.startsWith('/vacancy/')) {
+      location.href = `/applicant/vacancy_response?vacancyId=${v.id}`; return;
+    }
+    if (isCaptcha()) return stop('hh.ru показал капчу — решите её вручную и запустите снова');
+    // форма на странице или модальное окно
+    let root = await waitFor(() => document.querySelector('[role="dialog"] [data-qa="vacancy-response-submit-popup"]')?.closest('[role="dialog"]')
+      || document.querySelector('main form [data-qa="vacancy-response-submit-popup"]')?.closest('form'));
+    if (!root && location.pathname.startsWith('/vacancy/')) {
+      document.querySelector('[data-qa="vacancy-response-link-top"]')?.click();
+      root = await waitFor(() => document.querySelector('[data-qa="vacancy-response-submit-popup"]')?.closest('[role="dialog"], form'));
+    }
+    if (!root) {
+      if (/Вы откликнулись|отклик отправлен/i.test(document.body.innerText)) return finish('уже был отклик', false);
+      return finish('пропуск: форма отклика не найдена', false);
+    }
+    if (root.querySelector('[data-qa="employer-asking-for-test"]')) return finish('пропуск: анкета работодателя', false);
+    const relocate = document.querySelector('[data-qa="relocation-warning-confirm"]');
+    if (relocate) { relocate.click(); await sleep(1000); }
+
+    // резюме
+    const key = RES_KEY[v.res];
+    const cur = root.querySelector('[data-qa="resume-title"]');
+    if (cur && !low(cur.textContent).includes(key)) {
+      cur.click(); await sleep(1200);
+      const opt = [...document.querySelectorAll('[role="dialog"] label, [role="dialog"] [role="option"], [role="dialog"] [data-qa*="resume"], [data-qa*="resume"] label')]
+        .find(e => low(e.textContent).includes(key) && e !== cur);
+      if (!opt) return finish('пропуск: не удалось выбрать резюме', false);
+      opt.click(); await sleep(1000);
+      const back = [...document.querySelectorAll('[role="dialog"] button')].find(b => /выбрать|готово|применить/i.test(b.textContent));
+      if (back) { back.click(); await sleep(800); }
+    }
+    // блок предупреждения есть в каждой форме, но виден (высота > 0) только при ограниченной видимости
+    if (root.querySelector('[data-qa="hidden-resume-warning"]')?.offsetHeight > 0) return stop('видимость резюме ограничена — поменяйте на «Видно всем работодателям» в «Мои резюме»');
+    // письмо
+    const ta0 = () => [...(root.isConnected ? root : document).querySelectorAll('textarea')].find(t => !(t.name || '').startsWith('task_'));
+    if (!ta0()) { root.querySelector('[data-qa="vacancy-response-letter-toggle"]')?.click(); }
+    const ta = await waitFor(ta0, 5000);
+    if (!ta) return finish('пропуск: нет поля для письма', false);
+    setValue(ta, v.letter);
+    await sleep(800);
+
+    const btn = (root.isConnected ? root : document).querySelector('[data-qa="vacancy-response-submit-popup"]');
+    if (r.dry) {
+      btn.style.outline = '4px solid #e53935';
+      ta.style.outline = '4px solid #2e7d32';
+      const nr = run(); nr.current = null; nr.active = false; setRun(nr);
+      addLog({ id: v.id, title: v.title, company: v.company, cat: v.cat, resume: v.res, status: 'тест: форма заполнена, не отправлено' });
+      return status('Тест: форма заполнена и подсвечена. Ничего не отправлено.');
+    }
+    btn.click();
+    const res = await waitFor(() => {
+      const t = document.body.innerText;
+      if (/не более \d+ откликов|лимит откликов|превышен/i.test(t)) return 'limit';
+      if (isCaptcha()) return 'captcha';
+      if (!document.querySelector('[data-qa="vacancy-response-submit-popup"]') || /отклик отправлен|резюме доставлено|вы откликнулись/i.test(t)) return 'ok';
+      return null;
+    }, 20000);
+    if (res === 'limit') { finish('не отправлен: дневной лимит hh.ru', false); return stop('hh.ru сообщил о лимите откликов'); }
+    if (res === 'captcha') return stop('капча после отправки — проверьте отклик вручную');
+    if (res === 'ok') return finish('отправлен', true);
+    finish('не подтверждён: проверьте вручную', false);
+  } catch (e) { finish('ошибка: ' + e.message, false); }
+  finally { busy = false; draw(); }
+}
+
+// ---------- панель ----------
+let statusText = '';
+function status(t) { statusText = t; draw(); }
+function draw() {
+  let p = document.getElementById('aaPanel');
+  if (!p) {
+    p = document.createElement('div'); p.id = 'aaPanel';
+    p.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;width:320px;max-height:70vh;overflow:auto;background:#fff;color:#222;border:1px solid #ccc;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.2);font:13px/1.4 sans-serif;padding:10px';
+    document.body.append(p);
+    p.addEventListener('click', e => {
+      const a = e.target.dataset.aa;
+      if (a === 'start') start(false);
+      if (a === 'dry') start(true);
+      if (a === 'stop') stop('вручную');
+      if (a === 'min') { set('min', !get('min', false)); draw(); }
+      if (a === 'cats') { const t = prompt('Категории: «Название | резюме 1 или 2 | фраза; фраза»', get('cats', DEF_CATS).replace(/\n/g, ' ¶ ')); if (t != null) { set('cats', t.split('¶').map(x => x.trim()).join('\n')); draw(); } }
+      if (a === 'export') {
+        const b = new Blob([JSON.stringify(get('log', []), null, 1)], { type: 'application/json' });
+        const l = document.createElement('a'); l.href = URL.createObjectURL(b); l.download = `hh-autoapply-log-${today()}.json`; l.click();
+      }
+    });
+  }
+  const r = run(), c = counter(), A = get('app'), log = get('log', []);
+  if (get('min', false)) { p.innerHTML = `<b>Автоотклик</b> ${r.active ? '▶' : '■'} ${c.n}/${DAY_LIMIT} <button data-aa="min">▢</button>`; return; }
+  const left = r.nextAt > Date.now() ? Math.ceil((r.nextAt - Date.now()) / 60e3) : 0;
+  const sel = r.selected || get('lastSel', []);
+  p.innerHTML = `<div style="display:flex;justify-content:space-between"><b>Автоотклик hh.ru</b><button data-aa="min">_</button></div>
+    ${A?.templates ? '' : '<div style="color:#c62828">Нет данных из приложения — откройте d1manych.github.io/job-search</div>'}
+    <div id="aaCats" style="margin:6px 0">${cats().map(k => `<label style="display:block"><input type="checkbox" value="${k.name}" ${sel.includes(k.name) ? 'checked' : ''} ${r.active ? 'disabled' : ''}> ${k.name} <span style="color:#888">· резюме ${k.res}</span></label>`).join('')}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      ${r.active ? '<button data-aa="stop">Стоп</button>' : '<button data-aa="start">Автоотклик</button><button data-aa="dry">Тест (не отправлять)</button><button data-aa="cats">Категории</button>'}
+      <button data-aa="export">Журнал</button>
+    </div>
+    <div style="margin-top:6px">Сегодня: ${c.n}/${DAY_LIMIT}${r.active ? ` · в очереди ${r.queue?.length || 0}${left ? ` · следующий через ${left} мин` : ''}` : ''}</div>
+    ${statusText ? `<div style="color:#555">${statusText}</div>` : ''}
+    <div style="margin-top:6px;border-top:1px solid #eee;padding-top:4px">${log.slice(-6).reverse().map(e => `<div style="color:${/^отправлен/.test(e.status) ? '#2e7d32' : '#666'}">${e.t.slice(11, 16)} ${e.title ? (e.title.slice(0, 40) + ' — ') : ''}${e.status}</div>`).join('')}</div>`;
+  p.querySelectorAll('#aaCats input').forEach(i => i.onchange = () => set('lastSel', [...p.querySelectorAll('#aaCats input:checked')].map(x => x.value)));
+}
+
+draw();
+if (run().current) handleForm();
+setInterval(tick, 30e3);
+tick();
+})();

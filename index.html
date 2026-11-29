@@ -306,13 +306,14 @@ function hint(v) {
 }
 const resumeOf = v => v.resume || hint(v);
 
-function parseFacts() {
-  return S.facts.split('\n').map(l => l.split('|')).filter(p => p.length > 1).map(([k, ...t]) => ({
+function parseFacts(src = S.facts) {
+  return src.split('\n').map(l => l.split('|')).filter(p => p.length > 1).map(([k, ...t]) => ({
     keys: k.split(',').map(x => x.trim().toLowerCase()).filter(Boolean), text: t.join('|').trim()
   }));
 }
 function pickFacts(v, r) {
-  const txt = textOf(v), F = parseFacts();
+  const txt = textOf(v), F = [...parseFacts(), ...parseFacts(factDrafts().join('\n')).filter(f => f.keys.includes('#' + r))]
+    .filter(f => !f.text.startsWith('['));
   const out = F.map((f, i) => ({ f, i, s: f.keys.filter(k => k[0] !== '#' && txt.includes(k)).length }))
     .filter(x => x.s > 0).sort((a, b) => b.s - a.s || a.i - b.i).slice(0, 2).map(x => x.f.text);
   for (const f of F) {
@@ -323,10 +324,10 @@ function pickFacts(v, r) {
 }
 function letter(v) {
   const r = resumeOf(v);
-  return profSub(S.templates['r' + r]
+  return profSub(S.templates['r' + r].replace(/\[Имя Фамилия\]/g, '{имя}').replace(/\[1–2 предложения[^\]]*\]/g, TPL_PH[r - 1])
     .replaceAll('{компания}', v.company || 'вашей компании')
     .replaceAll('{должность}', v.title)
-    .replaceAll('{факты}', pickFacts(v, r).map(f => '— ' + f).join('\n')), S.profile?.['r' + r]);
+    .replaceAll('{факты}', pickFacts(v, r).map(f => '— ' + f).join('\n')), S.profile?.['r' + r]).replace(/\n{3,}/g, '\n\n');
 }
 // подстановки из профиля резюме; пустое значение → заметная заглушка в [скобках]
 const plural = (n, a, b, c) => { const m = n % 100, k = n % 10; return m > 10 && m < 20 ? c : k === 1 ? a : k > 1 && k < 5 ? b : c; };
@@ -342,8 +343,11 @@ function profVals(p = {}) {
 }
 function profSub(t, p) {
   for (const [k, v] of Object.entries(profVals(p))) t = t.replaceAll(`{${k}}`, v || `[${k.replace('_', ' ')} — заполните профиль]`);
-  return t;
+  const sx = sexOf(p); // «рад(а)», «готов(а)» → по полу из профиля
+  return sx ? t.replace(/([а-яё])\(а\)/gi, (m, c) => c + (sx === 'ж' ? 'а' : '')) : t;
 }
+// пол: из профиля, иначе по отчеству в ФИО
+const sexOf = (p = {}) => p.sex || (/[а-яё](вна|чна|кызы)(?=\s|$)/i.test(p.fio || '') ? 'ж' : /[а-яё](ич|оглы)(?=\s|$)/i.test(p.fio || '') ? 'м' : '');
 // черновики фактов: предложения с цифрами и результатами из опыта работы
 const ACH = /\d|увелич|рост|вырос|выполн|привлек|снизи|сократ|запуст|внедр|заключ|удерж|победи|лучш|открыл|налади|построи/i;
 const STOPW = new Set(['более', 'менее', 'также', 'около', 'через', 'после', 'всего', 'который', 'которые', 'которых', 'между', 'своих', 'своей', 'своего']);
@@ -793,7 +797,7 @@ function parseResume(t) {
   const edu = entries(B.edu.filter(l => !LVL.test(l))), courses = entries(B.courses);
   const lh = eduHead.match(/^(.+?)\s+образование/i), eduLevel = B.edu.find(l => LVL.test(l)) || (lh ? lh[1][0].toUpperCase() + lh[1].slice(1) : '');
   return {
-    fio, title: title.replace(/ {2,}/g, ' '), city: city ? city[1].trim() : '', salary: sal ? +sal[1].replace(/ /g, '') : '',
+    fio, sex: /женщина/i.test(topText) ? 'ж' : /мужчина/i.test(topText) ? 'м' : '', title: title.replace(/ {2,}/g, ' '), city: city ? city[1].trim() : '', salary: sal ? +sal[1].replace(/ /g, '') : '',
     phone: ph ? ph[0] : '', email: em ? em[0] : '',
     about: unwrap(B.about).join('\n'),
     skills: [...new Set(B.skills.flatMap(l => l.split(/ {2,}|[,;•·|]/)).map(s => s.trim()).filter(s => s && s.length < 60))],
@@ -829,10 +833,10 @@ function impStep2() {
 function impRead() { imp.p = readProf($('[data-prof=imp]')); }
 
 // Форма профиля: общая для окна импорта (r = 'imp') и карточки в «Настройках» (r = 'r1' / 'r2')
-const EMPTYP = () => ({ fio: '', title: '', city: '', salary: '', phone: '', email: '', expYears: '', about: '', skills: [], jobs: [], eduLevel: '', edu: [], courses: [] });
+const EMPTYP = () => ({ fio: '', sex: '', title: '', city: '', salary: '', phone: '', email: '', expYears: '', about: '', skills: [], jobs: [], eduLevel: '', edu: [], courses: [] });
 function profFields(p, r) {
   const f = (k, t, type = 'text') => `<div><label>${t}</label><input data-pf="${k}" type="${type}" value="${esc(p[k])}"></div>`;
-  return `<div class="grid2">${f('fio', 'ФИО')}${f('title', 'Желаемая должность')}${f('city', 'Город')}${f('salary', 'Зарплата, ₽', 'number')}${f('phone', 'Телефон')}${f('email', 'Почта')}${f('expYears', 'Опыт, лет', 'number')}${f('eduLevel', 'Уровень образования')}</div>
+  return `<div class="grid2">${f('fio', 'ФИО')}<div><label>Пол <span class="hint">для «рад(а)» в письме</span></label><select data-pf="sex">${[['', 'не указан'], ['ж', 'женский'], ['м', 'мужской']].map(([v, t]) => `<option value="${v}" ${(p.sex || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>${f('title', 'Желаемая должность')}${f('city', 'Город')}${f('salary', 'Зарплата, ₽', 'number')}${f('phone', 'Телефон')}${f('email', 'Почта')}${f('expYears', 'Опыт, лет', 'number')}${f('eduLevel', 'Уровень образования')}</div>
     <label>О себе</label><textarea data-pf="about">${esc(p.about)}</textarea>
     <label>Навыки <span class="hint">через запятую</span></label><textarea data-pf="skills" style="min-height:70px">${esc(p.skills.join(', '))}</textarea>
     <label>Опыт работы <span class="hint">${p.jobs.length ? 'мест: ' + p.jobs.length : 'не указан'}</span></label>

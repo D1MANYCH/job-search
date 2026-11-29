@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Поиск удалённой работы</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--tx:#1d2430;--mut:#6b7380;--ac:#2563eb;--ok:#15803d;--bad:#b91c1c;--warn:#b45309;--bd:#e2e5ea}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--tx)}
+header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--bd);z-index:5}
+nav{display:flex;max-width:860px;margin:auto}
+nav button{flex:1;padding:12px 4px;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:var(--mut);font-size:15px}
+nav button.on{color:var(--ac);border-bottom-color:var(--ac);font-weight:600}
+main{max-width:860px;margin:auto;padding:12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px;margin-bottom:10px}
+.card.unseen{border-left:4px solid var(--ok)}
+h2{font-size:17px;margin:0 0 8px}
+h3{margin:0 0 2px;font-size:16px}
+h3 a{color:var(--tx);text-decoration:none}
+.mut{color:var(--mut);font-size:13px}
+.req{font-size:14px;margin:6px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+button,.btn{padding:8px 12px;border:1px solid var(--bd);background:#fff;border-radius:8px;font:inherit;font-size:14px;cursor:pointer;color:var(--tx);text-decoration:none;display:inline-block}
+button.pri{background:var(--ac);color:#fff;border-color:var(--ac)}
+button.ok{color:var(--ok);border-color:#bbf7d0}
+button:disabled{opacity:.5;cursor:wait}
+.badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:#eef2ff;color:var(--ac);margin-right:4px}
+.b-new{background:#dcfce7;color:var(--ok)}
+.b-applied{background:#e0f2fe;color:#0369a1}
+.b-invited{background:#dcfce7;color:var(--ok)}
+.b-rejected{background:#fee2e2;color:var(--bad)}
+.b-hidden{background:#f1f5f9;color:var(--mut)}
+.sal{font-weight:600}
+textarea,input,select{width:100%;font:inherit;font-size:14px;padding:8px;border:1px solid var(--bd);border-radius:8px;background:#fff;color:var(--tx)}
+textarea{min-height:100px;resize:vertical}
+select.inl,input.inl{width:auto}
+label{display:block;margin:12px 0 4px;font-weight:600;font-size:14px}
+.hint{font-weight:400;color:var(--mut);font-size:12px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
+.stat{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:10px;text-align:center}
+.stat b{display:block;font-size:22px}
+@media(max-width:560px){.stats{grid-template-columns:repeat(2,1fr)}}
+details summary{cursor:pointer;color:var(--ac);font-size:14px;margin-top:8px}
+pre.letter{white-space:pre-wrap;background:var(--bg);padding:10px;border-radius:8px;font:inherit;font-size:14px;margin:6px 0 0}
+.links a{display:inline-block;margin:4px 6px 4px 0;font-size:14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media(max-width:560px){.grid2{grid-template-columns:1fr}}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:8px;display:none;z-index:9;max-width:90vw;font-size:14px}
+.err{color:var(--bad);font-size:13px;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<header><nav>
+  <button data-tab="feed" class="on">Вакансии</button>
+  <button data-tab="track">Трекер</button>
+  <button data-tab="set">Настройки</button>
+</nav></header>
+<main id="app"></main>
+<div id="toast"></div>
+<input type="file" id="importFile" accept=".json,application/json" hidden>
+
+<script>
+const KEY = 'jobsApp';
+const DEF = {
+  settings: {
+    phrases: ['account manager', 'менеджер по работе с клиентами IT', 'customer success', 'менеджер по продажам SaaS',
+      'менеджер по продажам IT-услуг', 'менеджер Яндекс 360', 'менеджер Битрикс24', 'специалист по тендерам IT'],
+    stop: ['колл-центр', 'call-центр', 'колл центр', 'обзвон физ', 'физическим лицам', 'mlm', 'сетевой маркетинг',
+      'без потолка', 'доход без ограничений', 'английский b2', 'английский c1', 'english b2', 'english c1',
+      'upper-intermediate', 'advanced english', 'fluent english', 'свободный английский'],
+    minSalary: 60000, period: 3
+  },
+  templates: {
+    r1: `Здравствуйте!
+
+Меня заинтересовала вакансия «{должность}» в компании {компания}. [1–2 предложения о вашем опыте сопровождения клиентов и текущем/последнем месте работы.]
+
+{факты}
+
+Рассматриваю удалённую работу на полную занятость. Буду рад(а) обсудить детали.
+
+С уважением,
+[Имя Фамилия]`,
+    r2: `Здравствуйте!
+
+Откликаюсь на вакансию «{должность}» в компании {компания}. [1–2 предложения о вашем опыте продаж IT-решений и компаниях, где вы работали.]
+
+{факты}
+
+Ищу удалённую работу на полную занятость. Готов(а) созвониться в удобное для вас время.
+
+С уважением,
+[Имя Фамилия]`
+  },
+  facts: `#1, сопровожд, удержан, продлен, account, аккаунт, customer success, ключев | [Факт об удержании клиентов: размер пула, % продлений.]
+#1, #2, saas, облак, cloud, допрода, upsell, cross-sell | [Факт о продаже и допродаже SaaS/облачных сервисов: какие продукты.]
+тендер, госзакуп, закупк, 44-фз, 223-фз, b2g, госсектор | [Факт об опыте госзакупок и B2G.]
+руковод, тимлид, team lead, старш, наставн | [Факт об опыте руководства группой.]
+#2, продаж, sales, выручк, план продаж, сделк | [Факт о B2B-продажах: сделки, выполнение плана.]
+поддержк, support, первая линия, helpdesk, обращени | [Факт об опыте поддержки клиентов.]
+битрикс, bitrix, crm, 1с, 1c, excel | [Инструменты: CRM, 1С, Excel и т. п.]`,
+  vacancies: {},
+  lastSearch: null
+};
+const STATUS = { new: 'новая', applied: 'откликнулась', invited: 'пригласили', rejected: 'отказ', hidden: 'скрыта' };
+const RES = { 1: 'Резюме 1 · Account manager', 2: 'Резюме 2 · Продажи IT' };
+const W1 = ['сопровожд', 'customer success', 'account', 'аккаунт', 'удержан', 'работе с клиент', 'работы с клиент', 'клиентск', 'поддержк', 'продлен', 'client'];
+const W2 = ['продаж', 'sales', 'тендер', 'закупк', 'привлечен', 'холодн', 'новых клиент', 'выручк', 'bdm', 'business development', 'развитию бизнес'];
+
+let S = load(), tab = 'feed', trackFilter = 'active';
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (s) return merge(s);
+  } catch (e) {}
+  return structuredClone(DEF);
+}
+function merge(s) {
+  const d = structuredClone(DEF);
+  return { ...d, ...s, settings: { ...d.settings, ...(s.settings || {}) }, templates: { ...d.templates, ...(s.templates || {}) }, vacancies: s.vacancies || {} };
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const strip = h => String(h || '').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+const fmtDate = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) : '';
+const today = () => new Date().toISOString().slice(0, 10);
+let toastT;
+function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => el.style.display = 'none', 3500); }
+
+function salaryText(s) {
+  if (!s || (!s.from && !s.to)) return 'з/п не указана';
+  const cur = !s.cur || s.cur === 'RUR' || s.cur === 'RUB' ? '₽' : s.cur;
+  const n = x => x.toLocaleString('ru-RU');
+  if (s.from && s.to) return `${n(s.from)}–${n(s.to)} ${cur}`;
+  return s.from ? `от ${n(s.from)} ${cur}` : `до ${n(s.to)} ${cur}`;
+}
+const textOf = v => `${v.title} ${v.company} ${v.req || ''} ${v.resp || ''}`.toLowerCase();
+
+function hint(v) {
+  const t = v.title.toLowerCase(), r = `${v.req || ''} ${v.resp || ''}`.toLowerCase();
+  const sc = ws => ws.reduce((a, w) => a + (t.includes(w) ? 3 : 0) + (r.includes(w) ? 1 : 0), 0);
+  return sc(W2) > sc(W1) ? 2 : 1;
+}
+const resumeOf = v => v.resume || hint(v);
+
+function parseFacts() {
+  return S.facts.split('\n').map(l => l.split('|')).filter(p => p.length > 1).map(([k, ...t]) => ({
+    keys: k.split(',').map(x => x.trim().toLowerCase()).filter(Boolean), text: t.join('|').trim()
+  }));
+}
+function pickFacts(v, r) {
+  const txt = textOf(v), F = parseFacts();
+  const out = F.map((f, i) => ({ f, i, s: f.keys.filter(k => k[0] !== '#' && txt.includes(k)).length }))
+    .filter(x => x.s > 0).sort((a, b) => b.s - a.s || a.i - b.i).slice(0, 2).map(x => x.f.text);
+  for (const f of F) {
+    if (out.length >= 2) break;
+    if (f.keys.includes('#' + r) && !out.includes(f.text)) out.push(f.text);
+  }
+  return out;
+}
+function letter(v) {
+  const r = resumeOf(v);
+  return S.templates['r' + r]
+    .replaceAll('{компания}', v.company || 'вашей компании')
+    .replaceAll('{должность}', v.title)
+    .replaceAll('{факты}', pickFacts(v, r).map(f => '— ' + f).join('\n'));
+}
+
+function warns(v) {
+  const t = textOf(v), out = [];
+  const hits = S.settings.stop.filter(w => w && t.includes(w.toLowerCase()));
+  if (hits.length) out.push('стоп-слова: ' + hits.join(', '));
+  const s = v.salary;
+  if (s && (!s.cur || s.cur === 'RUR' || s.cur === 'RUB')) {
+    const top = s.to || s.from;
+    if (top && top < S.settings.minSalary) out.push(`зарплата ниже ${S.settings.minSalary.toLocaleString('ru-RU')} ₽`);
+  }
+  return out;
+}
+
+function addManual() {
+  const url = $('#mUrl').value.trim();
+  const m = url.match(/vacancy\/(\d+)/) || url.match(/^(\d{5,})$/);
+  if (!m) return toast('Вставьте ссылку вида hh.ru/vacancy/123456');
+  const id = m[1];
+  if (S.vacancies[id]) return toast(`Уже есть в списке: ${STATUS[S.vacancies[id].status]}`);
+  let v = {
+    id, title: $('#mTitle').value.trim(), company: $('#mCompany').value.trim(),
+    salary: +$('#mSalary').value ? { from: +$('#mSalary').value, to: null, cur: 'RUR' } : null,
+    date: new Date().toISOString(), url: `https://hh.ru/vacancy/${id}`, req: $('#mReq').value.trim(), resp: '',
+    status: 'new', seen: false, appliedAt: '', note: '', added: new Date().toISOString(), src: 'manual'
+  };
+  if (!v.title) return toast('Заполните должность');
+  const w = warns(v);
+  if (w.length && !confirm('Внимание: ' + w.join('; ') + '. Всё равно добавить?')) return;
+  S.vacancies[id] = v; save(); render(); toast('Вакансия добавлена');
+}
+
+function copyText(t) {
+  const ta = document.createElement('textarea');
+  ta.value = t; ta.style.cssText = 'position:fixed;top:0;opacity:0';
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) {}
+  ta.remove();
+  if (!ok && navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {});
+}
+
+function setStatus(v, st) {
+  v.status = st; v.seen = true;
+  if ((st === 'applied' || st === 'invited' || st === 'rejected') && !v.appliedAt && st !== 'rejected') v.appliedAt = today();
+  if (st === 'invited') v.invited = true;
+  save();
+}
+
+function card(v, track) {
+  const r = resumeOf(v);
+  const req = [v.req, v.resp].filter(Boolean).join(' ');
+  return `<div class="card ${!v.seen && v.status === 'new' ? 'unseen' : ''}">
+    <h3><a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a></h3>
+    <div class="mut">${esc(v.company)} · ${fmtDate(v.date)}</div>
+    <div><span class="sal">${salaryText(v.salary)}</span></div>
+    <div class="row" style="margin-top:4px">
+      ${!v.seen && v.status === 'new' ? '<span class="badge b-new">NEW</span>' : ''}
+      ${track ? `<span class="badge b-${v.status}">${STATUS[v.status]}</span>` : ''}
+      <select class="inl" data-f="resume" data-id="${v.id}">${[1, 2].map(n => `<option value="${n}" ${n === r ? 'selected' : ''}>${RES[n]}${!v.resume && n === r ? ' (подсказка)' : ''}</option>`).join('')}</select>
+    </div>
+    ${warns(v).length ? `<div class="err">⚠ ${esc(warns(v).join('; '))}</div>` : ''}
+    ${req ? `<div class="req">${esc(req.length > 400 ? req.slice(0, 400) + '…' : req)}</div>` : ''}
+    <details><summary>Сопроводительное письмо</summary><pre class="letter">${esc(letter(v))}</pre></details>
+    ${track ? `<div class="grid2">
+        <div><label>Статус</label><select data-f="status" data-id="${v.id}">${Object.entries(STATUS).map(([k, n]) => `<option value="${k}" ${k === v.status ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+        <div><label>Дата отклика</label><input type="date" data-f="appliedAt" data-id="${v.id}" value="${esc(v.appliedAt)}"></div>
+      </div>
+      <label>Заметка</label><textarea data-f="note" data-id="${v.id}" style="min-height:60px">${esc(v.note)}</textarea>` : ''}
+    <div class="row">
+      <button class="pri" data-act="copyOpen" data-id="${v.id}">Скопировать письмо и открыть вакансию</button>
+      ${!track ? `<button class="ok" data-act="applied" data-id="${v.id}">Откликнулась</button>
+      <button data-act="hide" data-id="${v.id}">Скрыть</button>` : ''}
+    </div>
+  </div>`;
+}
+
+function searchLinks() {
+  const p = S.settings.period > 3 ? 7 : S.settings.period;
+  return S.settings.phrases.map(ph => `<a href="https://hh.ru/search/vacancy?text=${encodeURIComponent(ph)}&work_format=REMOTE&area=113&search_period=${p}&order_by=publication_time" target="_blank" rel="noopener">${esc(ph)}</a>`).join('');
+}
+
+function viewFeed() {
+  const list = Object.values(S.vacancies).filter(v => v.status === 'new')
+    .sort((a, b) => (a.seen - b.seen) || (new Date(b.date) - new Date(a.date)));
+  const unseen = list.filter(v => !v.seen).length;
+  return `<div class="card">
+      <h2>Поиск на hh.ru <span class="hint">удалёнка, вся Россия, за ${S.settings.period > 3 ? 7 : S.settings.period} дн.</span></h2>
+      <div class="links">${searchLinks()}</div>
+      <details><summary>Добавить вакансию по ссылке</summary>
+        <label>Ссылка на вакансию</label><input id="mUrl" placeholder="https://hh.ru/vacancy/123456">
+        <div class="grid2">
+          <div><label>Должность</label><input id="mTitle"></div>
+          <div><label>Компания</label><input id="mCompany"></div>
+        </div>
+        <label>Зарплата от, ₽</label><input id="mSalary" type="number" inputmode="numeric">
+        <label>Требования <span class="hint">можно вставить кусок описания — по нему подбираются резюме и факты</span></label><textarea id="mReq" style="min-height:60px"></textarea>
+        <div class="row"><button class="pri" data-act="addManual">Добавить</button></div>
+      </details>
+    </div>
+    <div class="row" style="justify-content:space-between;margin:4px 0 10px">
+      <div class="mut">В ленте: ${list.length}${unseen ? ` · новых: ${unseen}` : ''}</div>
+      ${unseen ? '<button data-act="seenAll">Отметить все просмотренными</button>' : ''}
+    </div>
+    ${list.map(v => card(v, false)).join('') || '<div class="card mut">Новых вакансий нет.</div>'}`;
+}
+
+function viewTrack() {
+  const all = Object.values(S.vacancies);
+  const applied = all.filter(v => v.appliedAt);
+  const weekAgo = Date.now() - 7 * 864e5;
+  const week = applied.filter(v => new Date(v.appliedAt) >= weekAgo).length;
+  const inv = all.filter(v => v.invited || v.status === 'invited').length;
+  const conv = applied.length ? Math.round(inv / applied.length * 100) + '%' : '—';
+  const flt = { active: v => ['applied', 'invited'].includes(v.status), all: v => v.status !== 'new', applied: v => v.status === 'applied', invited: v => v.status === 'invited', rejected: v => v.status === 'rejected', hidden: v => v.status === 'hidden' };
+  const list = all.filter(flt[trackFilter]).sort((a, b) => (b.appliedAt || b.added).localeCompare(a.appliedAt || a.added));
+  return `<div class="stats">
+      <div class="stat"><b>${week}</b><span class="mut">откликов за неделю</span></div>
+      <div class="stat"><b>${applied.length}</b><span class="mut">откликов всего</span></div>
+      <div class="stat"><b>${inv}</b><span class="mut">приглашений</span></div>
+      <div class="stat"><b>${conv}</b><span class="mut">конверсия</span></div>
+    </div>
+    <select data-f="trackFilter" style="margin-bottom:10px">
+      ${[['active', 'В работе (откликнулась, пригласили)'], ['all', 'Все, кроме новых'], ['applied', 'Откликнулась'], ['invited', 'Пригласили'], ['rejected', 'Отказ'], ['hidden', 'Скрытые']].map(([k, n]) => `<option value="${k}" ${k === trackFilter ? 'selected' : ''}>${n}</option>`).join('')}
+    </select>
+    ${list.map(v => card(v, true)).join('') || '<div class="card mut">Пусто.</div>'}`;
+}
+
+function viewSet() {
+  const st = S.settings;
+  return `<div class="card"><h2>Поиск</h2>
+      <label>Поисковые фразы <span class="hint">по одной в строке</span></label><textarea id="sPhrases" style="min-height:160px">${esc(st.phrases.join('\n'))}</textarea>
+      <label>Стоп-слова <span class="hint">по одному в строке; при добавлении вакансии ищутся в должности, компании и требованиях — будет предупреждение</span></label><textarea id="sStop" style="min-height:160px">${esc(st.stop.join('\n'))}</textarea>
+      <div class="grid2">
+        <div><label>Минимальная зарплата, ₽ <span class="hint">ниже — предупреждение; без з/п — без предупреждения</span></label><input id="sMin" type="number" value="${st.minSalary}"></div>
+        <div><label>Свежесть, дней</label><select id="sPeriod">${[1, 2, 3, 7].map(n => `<option ${n == st.period ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      </div>
+    </div>
+    <div class="card"><h2>Письма</h2>
+      <label>Шаблон для резюме 1 (Account manager) <span class="hint">{компания}, {должность}, {факты}</span></label><textarea id="sT1" style="min-height:220px">${esc(S.templates.r1)}</textarea>
+      <label>Шаблон для резюме 2 (Продажи IT)</label><textarea id="sT2" style="min-height:220px">${esc(S.templates.r2)}</textarea>
+      <label>Факты из опыта <span class="hint">строка: «ключевые слова через запятую | текст». В письмо попадают 1–2 факта с наибольшим числом совпадений. #1 / #2 — факт по умолчанию для резюме 1 / 2, если совпадений мало</span></label><textarea id="sFacts" style="min-height:220px">${esc(S.facts)}</textarea>
+    </div>
+    <div class="row"><button class="pri" data-act="saveSet">Сохранить настройки</button><button data-act="resetSet">Вернуть по умолчанию</button></div>
+    <div class="card" style="margin-top:12px"><h2>Бэкап</h2>
+      <div class="mut">Все данные хранятся только в этом браузере. Экспорт — файл для бэкапа и переноса на другое устройство; импорт заменяет текущие данные.</div>
+      <div class="row"><button data-act="export">Экспорт JSON</button><button data-act="import">Импорт JSON</button></div>
+      <div class="mut" style="margin-top:6px">Вакансий в базе: ${Object.keys(S.vacancies).length}</div>
+    </div>`;
+}
+
+function render() {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  $('#app').innerHTML = tab === 'feed' ? viewFeed() : tab === 'track' ? viewTrack() : viewSet();
+}
+
+const lines = id => $(id).value.split('\n').map(s => s.trim()).filter(Boolean);
+const acts = {
+  addManual,
+  copyOpen(id) {
+    const v = S.vacancies[id];
+    copyText(letter(v));
+    window.open(v.url, '_blank', 'noopener');
+    v.seen = true; save();
+    toast('Письмо скопировано. После отклика нажмите «Откликнулась»');
+  },
+  applied(id) { setStatus(S.vacancies[id], 'applied'); render(); toast('Перенесено в трекер'); },
+  hide(id) { setStatus(S.vacancies[id], 'hidden'); render(); },
+  seenAll() { Object.values(S.vacancies).forEach(v => v.seen = true); save(); render(); },
+  saveSet() {
+    const st = S.settings;
+    st.phrases = lines('#sPhrases'); st.stop = lines('#sStop');
+    st.minSalary = +$('#sMin').value || 0; st.period = +$('#sPeriod').value;
+    S.templates.r1 = $('#sT1').value; S.templates.r2 = $('#sT2').value; S.facts = $('#sFacts').value;
+    save(); toast('Сохранено');
+  },
+  resetSet() {
+    if (!confirm('Вернуть фразы, стоп-слова, шаблоны и факты по умолчанию? Вакансии останутся.')) return;
+    S.settings = structuredClone(DEF.settings); S.templates = structuredClone(DEF.templates); S.facts = DEF.facts;
+    save(); render(); toast('Настройки сброшены');
+  },
+  export() {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' }));
+    a.download = `jobs-backup-${today()}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  },
+  import() { $('#importFile').click(); }
+};
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-tab]');
+  if (t) { tab = t.dataset.tab; render(); window.scrollTo(0, 0); return; }
+  const b = e.target.closest('[data-act]');
+  if (b && acts[b.dataset.act]) acts[b.dataset.act](b.dataset.id);
+});
+document.addEventListener('change', e => {
+  const el = e.target, f = el.dataset.f;
+  if (!f) return;
+  if (f === 'trackFilter') { trackFilter = el.value; return render(); }
+  const v = S.vacancies[el.dataset.id];
+  if (!v) return;
+  if (f === 'resume') v.resume = +el.value;
+  else if (f === 'status') setStatus(v, el.value);
+  else v[f] = el.value;
+  save();
+  if (f !== 'note' && f !== 'appliedAt') render();
+});
+$('#importFile').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const d = JSON.parse(await file.text());
+    if (!d.vacancies || !d.settings) throw new Error('не похоже на бэкап этого приложения');
+    if (!confirm(`Заменить текущие данные бэкапом (${Object.keys(d.vacancies).length} вакансий)?`)) return;
+    S = merge(d); save(); render(); toast('Импорт выполнен');
+  } catch (err) { toast('Ошибка импорта: ' + err.message); }
+  e.target.value = '';
+});
+
+render();
+</script>
+</body>
+</html>

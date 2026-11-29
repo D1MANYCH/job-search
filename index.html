@@ -4,58 +4,101 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Поиск удалённой работы</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M12.5 10V8.6c0-.9.7-1.6 1.6-1.6h3.8c.9 0 1.6.7 1.6 1.6V10' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Crect x='6' y='10' width='20' height='14' rx='3' fill='%23fff'/%3E%3Cpath d='M6 16h20' stroke='%234f46e5' stroke-width='1.6' opacity='.45'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#4f46e5">
+<script>try { const t = localStorage.getItem('jobsTheme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <style>
-:root{--bg:#f4f5f7;--card:#fff;--tx:#1d2430;--mut:#6b7380;--ac:#2563eb;--ok:#15803d;--bad:#b91c1c;--warn:#b45309;--bd:#e2e5ea}
+:root{--bg:#f6f7f9;--card:#fff;--field:#fff;--hover:#f1f3f6;--tx:#111827;--mut:#6b7280;--bd:#e6e8ec;--bd2:#d5d9e0;--ac:#4f46e5;--ac-tx:#fff;--ac-soft:#eef0ff;--ok:#15803d;--ok-soft:#e3f6e9;--bad:#b91c1c;--bad-soft:#fdecec;--info:#0369a1;--info-soft:#e4f2fb;--scrim:rgba(17,24,39,.55);--sh:0 1px 2px rgba(17,24,39,.04),0 2px 8px rgba(17,24,39,.04);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0c0e13;--card:#151821;--field:#10131a;--hover:#1d212b;--tx:#e6e8ee;--mut:#949bab;--bd:#242935;--bd2:#323846;--ac:#8b93ff;--ac-tx:#0c0e13;--ac-soft:rgba(139,147,255,.14);--ok:#4ade80;--ok-soft:rgba(74,222,128,.12);--bad:#f87171;--bad-soft:rgba(248,113,113,.12);--info:#38bdf8;--info-soft:rgba(56,189,248,.12);--scrim:rgba(0,0,0,.66);--sh:none;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0c0e13;--card:#151821;--field:#10131a;--hover:#1d212b;--tx:#e6e8ee;--mut:#949bab;--bd:#242935;--bd2:#323846;--ac:#8b93ff;--ac-tx:#0c0e13;--ac-soft:rgba(139,147,255,.14);--ok:#4ade80;--ok-soft:rgba(74,222,128,.12);--bad:#f87171;--bad-soft:rgba(248,113,113,.12);--info:#38bdf8;--info-soft:rgba(56,189,248,.12);--scrim:rgba(0,0,0,.66);--sh:none;color-scheme:dark}
 *{box-sizing:border-box}
-body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--tx)}
-header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--bd);z-index:5}
-nav{display:flex;max-width:860px;margin:auto}
-nav button{flex:1;padding:12px 4px;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:var(--mut);font-size:15px}
-nav button.on{color:var(--ac);border-bottom-color:var(--ac);font-weight:600}
-main{max-width:860px;margin:auto;padding:12px}
-.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px;margin-bottom:10px}
-.card.unseen{border-left:4px solid var(--ok)}
-h2{font-size:17px;margin:0 0 8px}
-h3{margin:0 0 2px;font-size:16px}
+body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--tx);-webkit-font-smoothing:antialiased}
+a{color:var(--ac)}
+header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 85%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--bd)}
+.bar{max-width:880px;margin:auto;padding:10px 16px;display:flex;align-items:center;gap:12px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:650;letter-spacing:-.01em;white-space:nowrap}
+.brand svg{width:26px;height:26px;flex:none}
+nav{display:flex;gap:2px;padding:3px;background:var(--hover);border-radius:11px;margin-left:auto}
+nav button{border:0;background:none;padding:6px 14px;border-radius:8px;color:var(--mut)}
+nav button:hover{background:none;color:var(--tx)}
+nav button.on{background:var(--card);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.tools{display:flex;gap:2px}
+button.icon{width:36px;height:36px;padding:0;display:grid;place-items:center;border-color:transparent;background:none;color:var(--mut);font-size:17px}
+button.icon:hover{background:var(--hover);color:var(--tx)}
+@media(max-width:600px){.bar{flex-wrap:wrap;padding:8px 12px;gap:8px}nav{order:3;width:100%;margin:0}nav button{flex:1;padding:8px 4px}.tools{margin-left:auto}}
+main{max-width:880px;margin:auto;padding:16px}
+@media(max-width:600px){main{padding:12px}}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-bottom:12px;box-shadow:var(--sh)}
+.card.unseen{box-shadow:inset 3px 0 0 var(--ok),var(--sh)}
+h2{font-size:16px;font-weight:650;letter-spacing:-.01em;margin:0 0 12px}
+h3{margin:0 0 2px;font-size:16px;font-weight:600}
 h3 a{color:var(--tx);text-decoration:none}
+h3 a:hover{color:var(--ac)}
 .mut{color:var(--mut);font-size:13px}
-.req{font-size:14px;margin:6px 0}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
-button,.btn{padding:8px 12px;border:1px solid var(--bd);background:#fff;border-radius:8px;font:inherit;font-size:14px;cursor:pointer;color:var(--tx);text-decoration:none;display:inline-block}
-button.pri{background:var(--ac);color:#fff;border-color:var(--ac)}
-button.ok{color:var(--ok);border-color:#bbf7d0}
+.req{font-size:14px;margin:8px 0;color:var(--mut)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+button,.btn{padding:8px 14px;border:1px solid var(--bd2);background:var(--card);border-radius:9px;font:inherit;font-size:14px;font-weight:500;cursor:pointer;color:var(--tx);text-decoration:none;display:inline-block;transition:background .15s,border-color .15s,color .15s,filter .15s}
+button:hover{background:var(--hover)}
+button.pri{background:var(--ac);color:var(--ac-tx);border-color:var(--ac)}
+button.pri:hover{background:var(--ac);filter:brightness(1.08)}
+button.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,transparent)}
 button:disabled{opacity:.5;cursor:wait}
-.badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:#eef2ff;color:var(--ac);margin-right:4px}
-.b-new{background:#dcfce7;color:var(--ok)}
-.b-applied{background:#e0f2fe;color:#0369a1}
-.b-invited{background:#dcfce7;color:var(--ok)}
-.b-rejected{background:#fee2e2;color:var(--bad)}
-.b-hidden{background:#f1f5f9;color:var(--mut)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:500;background:var(--ac-soft);color:var(--ac);margin-right:4px}
+.b-new,.b-invited{background:var(--ok-soft);color:var(--ok)}
+.b-applied{background:var(--info-soft);color:var(--info)}
+.b-rejected{background:var(--bad-soft);color:var(--bad)}
+.b-hidden{background:var(--hover);color:var(--mut)}
 .sal{font-weight:600}
-textarea,input,select{width:100%;font:inherit;font-size:14px;padding:8px;border:1px solid var(--bd);border-radius:8px;background:#fff;color:var(--tx)}
+textarea,input,select{width:100%;font:inherit;font-size:14px;padding:9px 11px;border:1px solid var(--bd2);border-radius:9px;background:var(--field);color:var(--tx);transition:border-color .15s,box-shadow .15s}
+textarea:focus,input:focus,select:focus{outline:0;border-color:var(--ac);box-shadow:0 0 0 3px var(--ac-soft)}
 textarea{min-height:100px;resize:vertical}
 select.inl,input.inl{width:auto}
-label{display:block;margin:12px 0 4px;font-weight:600;font-size:14px}
+label{display:block;margin:14px 0 6px;font-weight:600;font-size:13px}
 .hint{font-weight:400;color:var(--mut);font-size:12px}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
-.stat{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:10px;text-align:center}
-.stat b{display:block;font-size:22px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:12px}
+.stat{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px 16px;box-shadow:var(--sh)}
+.stat b{display:block;font-size:26px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 @media(max-width:560px){.stats{grid-template-columns:repeat(2,1fr)}}
-details summary{cursor:pointer;color:var(--ac);font-size:14px;margin-top:8px}
-pre.letter{white-space:pre-wrap;background:var(--bg);padding:10px;border-radius:8px;font:inherit;font-size:14px;margin:6px 0 0}
-.links a{display:inline-block;margin:4px 6px 4px 0;font-size:14px}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+details summary{cursor:pointer;color:var(--ac);font-size:14px;font-weight:500;margin-top:12px}
+pre.letter{white-space:pre-wrap;background:var(--hover);padding:12px 14px;border-radius:10px;font:inherit;font-size:14px;margin:8px 0 0}
+.links{display:flex;flex-wrap:wrap;gap:6px}
+.links a{padding:5px 12px;border:1px solid var(--bd2);border-radius:999px;font-size:13px;color:var(--tx);text-decoration:none;transition:border-color .15s,color .15s,background .15s}
+.links a:hover{border-color:var(--ac);color:var(--ac);background:var(--ac-soft)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 @media(max-width:560px){.grid2{grid-template-columns:1fr}}
-#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:8px;display:none;z-index:9;max-width:90vw;font-size:14px}
-.err{color:var(--bad);font-size:13px;white-space:pre-wrap}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:10px 16px;border-radius:10px;display:none;z-index:60;max-width:90vw;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+.err{color:var(--bad);font-size:13px;white-space:pre-wrap;margin-top:6px}
+#tour{position:fixed;inset:0;z-index:50}
+#tour svg{position:absolute;inset:0;width:100%;height:100%}
+#tour path{fill:var(--scrim)}
+.tour-ring{position:absolute;border-radius:12px;box-shadow:0 0 0 2px var(--ac);pointer-events:none;transition:all .25s ease}
+.tour-coach{position:absolute;width:min(360px,calc(100vw - 32px));background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:18px;box-shadow:0 16px 48px rgba(0,0,0,.28);transition:top .25s ease,left .25s ease}
+.tour-coach.center{left:50%!important;top:50%!important;transform:translate(-50%,-50%)}
+.tour-step{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ac)}
+.tour-coach h4{margin:4px 28px 6px 0;font-size:17px;letter-spacing:-.01em}
+.tour-coach p{margin:0;color:var(--mut);font-size:14px}
+.tour-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:16px}
+.tour-foot .row{margin:0}
+.tour-dots span{display:inline-block;width:6px;height:6px;border-radius:3px;background:var(--bd2);margin-right:4px;transition:width .2s,background .2s}
+.tour-dots span.on{width:16px;background:var(--ac)}
+.tour-x{position:absolute;top:10px;right:10px;width:30px;height:30px;padding:0;border:0;background:none;color:var(--mut)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
-<header><nav>
-  <button data-tab="feed" class="on">Вакансии</button>
-  <button data-tab="track">Трекер</button>
-  <button data-tab="set">Настройки</button>
-</nav></header>
+<header><div class="bar">
+  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--ac)"/><path d="M12.5 10V8.6c0-.9.7-1.6 1.6-1.6h3.8c.9 0 1.6.7 1.6 1.6V10" fill="none" stroke="var(--card)" stroke-width="2"/><rect x="6" y="10" width="20" height="14" rx="3" fill="var(--card)"/><path d="M6 16h20" stroke="var(--ac)" stroke-width="1.6" opacity=".45"/></svg><span>Поиск работы</span></div>
+  <nav>
+    <button data-tab="feed" class="on">Вакансии</button>
+    <button data-tab="track">Трекер</button>
+    <button data-tab="set">Настройки</button>
+  </nav>
+  <div class="tools">
+    <button class="icon" data-act="tour" title="Обучение" aria-label="Обучение">?</button>
+    <button class="icon" id="themeBtn" data-act="theme"></button>
+  </div>
+</div></header>
 <main id="app"></main>
 <div id="toast"></div>
 <input type="file" id="importFile" accept=".json,application/json" hidden>
@@ -365,9 +408,9 @@ function viewFeed() {
   const unseen = list.filter(v => !v.seen).length;
   return `<div class="card">
       <h2>Поиск на hh.ru <span class="hint">удалёнка, вся Россия, за ${S.settings.period > 3 ? 7 : S.settings.period} дн.</span></h2>
-      <div class="links">${searchLinks()}</div>
+      <div class="links" id="tLinks">${searchLinks()}</div>
       <div id="syncBanner">${syncBanner()}</div>
-      <details><summary>Добавить вакансию по ссылке</summary>
+      <details id="tAdd"><summary>Добавить вакансию по ссылке</summary>
         <label>Ссылка на вакансию</label><input id="mUrl" placeholder="https://hh.ru/vacancy/123456">
         <div class="grid2">
           <div><label>Должность</label><input id="mTitle"></div>
@@ -378,7 +421,7 @@ function viewFeed() {
         <div class="row"><button class="pri" data-act="addManual">Добавить</button></div>
       </details>
     </div>
-    <div class="row" style="justify-content:space-between;margin:4px 0 10px">
+    <div class="row" id="tFeed" style="justify-content:space-between;margin:4px 0 10px">
       <div class="mut">В ленте: ${list.length}${unseen ? ` · новых: ${unseen}` : ''}</div>
       ${unseen ? '<button data-act="seenAll">Отметить все просмотренными</button>' : ''}
     </div>
@@ -416,7 +459,7 @@ function viewSet() {
         <div><label>Свежесть, дней</label><select id="sPeriod">${[1, 2, 3, 7].map(n => `<option ${n == st.period ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       </div>
     </div>
-    <div class="card"><h2>Письма</h2>
+    <div class="card" id="tTpl"><h2>Письма</h2>
       <label>Шаблон для резюме 1 (Account manager) <span class="hint">{компания}, {должность}, {факты}</span></label><textarea id="sT1" style="min-height:220px">${esc(S.templates.r1)}</textarea>
       <label>Шаблон для резюме 2 (Продажи IT)</label><textarea id="sT2" style="min-height:220px">${esc(S.templates.r2)}</textarea>
       <label>Факты из опыта <span class="hint">строка: «ключевые слова через запятую | текст». В письмо попадают 1–2 факта с наибольшим числом совпадений. #1 / #2 — факт по умолчанию для резюме 1 / 2, если совпадений мало</span></label><textarea id="sFacts" style="min-height:220px">${esc(S.facts)}</textarea>
@@ -469,8 +512,103 @@ const acts = {
   import() { $('#importFile').click(); },
   syncIn: syncSignIn,
   syncOut: syncSignOut,
-  syncNow
+  syncNow,
+  tour: tourStart,
+  theme() {
+    const order = ['', 'light', 'dark'];
+    const t = order[(order.indexOf(document.documentElement.dataset.theme || '') + 1) % 3];
+    if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+    try { t ? localStorage.setItem('jobsTheme', t) : localStorage.removeItem('jobsTheme'); } catch (e) {}
+    themeBtn(); toast('Тема: ' + THEMES[t][1]);
+  }
 };
+
+const THEMES = { '': ['◐', 'как в системе'], light: ['☀', 'светлая'], dark: ['☾', 'тёмная'] };
+function themeBtn() {
+  const [ic, name] = THEMES[document.documentElement.dataset.theme || ''];
+  const b = $('#themeBtn'); b.textContent = ic; b.title = b.ariaLabel = 'Тема: ' + name;
+}
+
+// Обучение: подсветка элемента и карточка «Шаг N из M»
+const TOUR = [
+  { title: 'Добро пожаловать', text: 'Короткое обучение из 7 шагов: как искать вакансии, откликаться и вести учёт. Его можно пропустить и запустить снова кнопкой «?» вверху.' },
+  { tab: 'feed', target: '#tLinks', title: 'Поиск на hh.ru', text: 'Каждая ссылка открывает на hh.ru свежие удалённые вакансии по одной фразе. Фразы и свежесть меняются в «Настройках».' },
+  { tab: 'feed', target: '#tAdd', title: 'Добавить вакансию', text: 'Понравилась вакансия — скопируйте её ссылку с hh.ru и добавьте сюда. Если в тексте есть стоп-слова или зарплата ниже минимума, приложение предупредит.' },
+  { tab: 'feed', target: '#tFeed', title: 'Лента и письма', text: 'Добавленные вакансии появляются ниже, у каждой готово сопроводительное письмо. «Скопировать письмо и открыть вакансию» — вставьте письмо в отклик на hh.ru, затем нажмите «Откликнулась».' },
+  { tab: 'track', target: '.stats', title: 'Трекер', text: 'Здесь все отклики: статус, дата, заметки и статистика — сколько откликов за неделю и сколько приглашений.' },
+  { tab: 'set', target: '#tTpl', title: 'Письма и факты', text: 'Шаблоны писем для двух резюме и факты из опыта. В письмо сами попадают 1–2 факта, подходящих к вакансии. Замените текст в [квадратных скобках] на свой.' },
+  { tab: 'set', target: '#syncBox', title: 'Синхронизация', text: 'Войдите через Google, чтобы данные были одинаковыми на телефоне и компьютере. Приложение видит только свой скрытый файл на Диске.' }
+];
+let tour = null;
+function tourStart() { tour = { i: 0 }; tourShow(); }
+function tourEnd() {
+  tour = null; $('#tour')?.remove();
+  try { localStorage.setItem('jobsTourSeen', '1'); } catch (e) {}
+}
+function tourGo(d) {
+  if (!tour) return;
+  const n = tour.i + d;
+  if (n >= TOUR.length) return tourEnd();
+  if (n >= 0) { tour.i = n; tourShow(); }
+}
+function tourShow() {
+  const s = TOUR[tour.i];
+  if (s.tab && s.tab !== tab) { tab = s.tab; render(); }
+  let el = $('#tour');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'tour';
+    el.innerHTML = `<svg><path fill-rule="evenodd"/></svg><div class="tour-ring"></div>
+      <div class="tour-coach" role="dialog" aria-modal="true" aria-live="polite">
+        <button class="tour-x" data-tour="end" aria-label="Пропустить обучение">✕</button>
+        <div class="tour-step"></div><h4></h4><p></p>
+        <div class="tour-foot"><div class="tour-dots"></div>
+          <div class="row"><button data-tour="prev">Назад</button><button class="pri" data-tour="next"></button></div></div>
+      </div>`;
+    el.addEventListener('click', e => {
+      const a = e.target.closest('[data-tour]')?.dataset.tour;
+      if (a === 'end') tourEnd(); else if (a) tourGo(a === 'next' ? 1 : -1);
+    });
+    document.body.append(el);
+  }
+  el.querySelector('.tour-step').textContent = `Шаг ${tour.i + 1} из ${TOUR.length}`;
+  el.querySelector('h4').textContent = s.title;
+  el.querySelector('p').textContent = s.text;
+  el.querySelector('.tour-dots').innerHTML = TOUR.map((_, i) => `<span class="${i === tour.i ? 'on' : ''}"></span>`).join('');
+  el.querySelector('[data-tour=prev]').disabled = tour.i === 0;
+  const next = el.querySelector('[data-tour=next]');
+  next.textContent = tour.i === TOUR.length - 1 ? 'Готово' : 'Далее';
+  const t = s.target && $(s.target);
+  if (t) t.scrollIntoView({ block: 'center' });
+  tourLayout(); next.focus({ preventScroll: true });
+}
+function tourLayout() {
+  if (!tour) return;
+  const el = $('#tour'), s = TOUR[tour.i], t = s.target && $(s.target);
+  const vw = innerWidth, vh = innerHeight, ring = el.querySelector('.tour-ring'), coach = el.querySelector('.tour-coach');
+  let d = `M0 0H${vw}V${vh}H0Z`;
+  coach.classList.toggle('center', !t);
+  ring.style.display = t ? '' : 'none';
+  if (t) {
+    const r = t.getBoundingClientRect(), p = 8, R = 12;
+    const x = Math.max(4, r.left - p), y = Math.max(4, r.top - p);
+    const w = Math.min(vw - 4, r.right + p) - x, h = Math.min(vh - 4, r.bottom + p) - y;
+    d += `M${x + R} ${y}H${x + w - R}A${R} ${R} 0 0 1 ${x + w} ${y + R}V${y + h - R}A${R} ${R} 0 0 1 ${x + w - R} ${y + h}H${x + R}A${R} ${R} 0 0 1 ${x} ${y + h - R}V${y + R}A${R} ${R} 0 0 1 ${x + R} ${y}Z`;
+    Object.assign(ring.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
+    const cw = coach.offsetWidth, ch = coach.offsetHeight, gap = 12;
+    let top = y + h + gap <= vh - ch - 16 ? y + h + gap : y - gap - ch >= 16 ? y - gap - ch : vh - ch - 16;
+    coach.style.top = top + 'px';
+    coach.style.left = Math.min(Math.max(16, x), vw - cw - 16) + 'px';
+  }
+  el.querySelector('path').setAttribute('d', d);
+}
+addEventListener('resize', tourLayout);
+addEventListener('scroll', tourLayout, { passive: true });
+addEventListener('keydown', e => {
+  if (!tour) return;
+  if (e.key === 'Escape') tourEnd();
+  else if (e.key === 'ArrowRight') tourGo(1);
+  else if (e.key === 'ArrowLeft') tourGo(-1);
+});
 
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-tab]');
@@ -505,7 +643,9 @@ $('#importFile').addEventListener('change', async e => {
 
 consumeHash();
 render();
+themeBtn();
 if (authValid(getAuth())) syncNow();
+try { if (!localStorage.getItem('jobsTourSeen')) setTimeout(tourStart, 400); } catch (e) {}
 </script>
 </body>
 </html>

@@ -721,8 +721,9 @@ const SEC = [
   ['skills', /^(ключевые навыки|навыки|профессиональные навыки)\s*:?$/i],
   ['about', /^(обо мне|о себе|дополнительная информация)\s*:?$/i],
   ['edu', /^((высшее|среднее специальное|среднее|неоконченное высшее) образование|образование)\s*:?$/i],
+  ['courses', /^(повышение квалификации(,\s*курсы)?|курсы)\s*:?$/i],
   ['title', /^желаемая должность/i],
-  ['skip', /^(знание языков|языки|повышение квалификации|курсы|тесты, экзамены|электронные сертификаты|гражданство|опыт вождения|портфолио|рекомендации|резюме обновлено|специализаци|занятость|график работы|желательное время)/i]
+  ['skip', /^(знание языков|языки|тесты, экзамены|электронные сертификаты|гражданство|опыт вождения|портфолио|рекомендации|резюме обновлено|специализаци|занятость|график работы|желательное время)/i]
 ];
 const ROLE = /менеджер|manager|специалист|руководител|директор|начальник|аккаунт|account|консультант|аналитик|инженер|разработчик|ассистент|помощник|администратор|оператор|координатор|эксперт|head|lead|sales|продаж|представител|агент|бухгалтер|юрист|маркетолог|продюсер|officer|executive|стаж[её]р/i;
 const SITE = /https?:|www\.|\.(ru|com|рф|net|org|io|su)\b/i;
@@ -747,11 +748,11 @@ function unwrap(a) {
 function parseResume(t) {
   const L = t.replace(/[  ]/g, ' ').split('\n').map(s => s.replace(/\t/g, '  ').trim()).filter(l => l && !RE_JUNK.test(l))
     .flatMap(l => { const m = l.match(RE_INLINE); return m ? [m[1], m[2]] : [l]; });
-  const B = { exp: [], skills: [], about: [], edu: [], title: [], skip: [] };
-  let cur = null, expHead = '', topEnd = L.length;
+  const B = { exp: [], skills: [], about: [], edu: [], courses: [], title: [], skip: [] };
+  let cur = null, expHead = '', eduHead = '', topEnd = L.length;
   L.forEach((l, i) => {
     const s = l.length < 50 && SEC.find(([, re]) => re.test(l));
-    if (s) { cur = s[0]; if (cur === 'exp') expHead = l; if (cur !== 'title' && cur !== 'skip' && topEnd === L.length) topEnd = i; }
+    if (s) { cur = s[0]; if (cur === 'exp') expHead = l; if (cur === 'edu') eduHead = l; if (cur !== 'title' && cur !== 'skip' && topEnd === L.length) topEnd = i; }
     else if (cur) B[cur].push(l);
   });
   const top = L.slice(0, topEnd), topText = top.join('\n'), all = L.join('\n');
@@ -782,18 +783,21 @@ function parseResume(t) {
   });
   const ey = expHead.match(/(\d+)\s*(год|лет)/i);
 
-  const edu = [];
-  B.edu.forEach(l => {
-    if (/^(высшее|среднее( специальное| профессиональное)?|неоконченное высшее|бакалавр|магистр)$/i.test(l)) return;
-    if (/^\d{4}$/.test(l) || !edu.length) edu.push(l);
-    else edu[edu.length - 1] += (/^\d{4}$/.test(edu[edu.length - 1]) ? ' — ' : /^[a-zа-яё]/.test(l) ? ' ' : ', ') + l;
-  });
+  // записи образования и курсов: новая начинается со строки с годом («2024» или «2025 Курс …»)
+  const LVL = /^(высшее|среднее( специальное| профессиональное)?|неоконченное высшее|бакалавр|магистр)$/i;
+  const entries = a => a.reduce((r, l) => {
+    if (/^\d{4}(\s|$)/.test(l) || !r.length) r.push(l.replace(/^(\d{4})\s+/, '$1 — '));
+    else r[r.length - 1] += (/^\d{4}$/.test(r[r.length - 1]) ? ' — ' : /^[a-zа-яё]/.test(l) ? ' ' : ', ') + l;
+    return r;
+  }, []);
+  const edu = entries(B.edu.filter(l => !LVL.test(l))), courses = entries(B.courses);
+  const lh = eduHead.match(/^(.+?)\s+образование/i), eduLevel = B.edu.find(l => LVL.test(l)) || (lh ? lh[1][0].toUpperCase() + lh[1].slice(1) : '');
   return {
     fio, title: title.replace(/ {2,}/g, ' '), city: city ? city[1].trim() : '', salary: sal ? +sal[1].replace(/ /g, '') : '',
     phone: ph ? ph[0] : '', email: em ? em[0] : '',
     about: unwrap(B.about).join('\n'),
     skills: [...new Set(B.skills.flatMap(l => l.split(/ {2,}|[,;•·|]/)).map(s => s.trim()).filter(s => s && s.length < 60))],
-    edu, jobs,
+    eduLevel, edu, courses, jobs,
     expYears: ey ? +ey[1] : Math.floor(jobs.reduce((s, j) => s + months(j.period), 0) / 12) || ''
   };
 }
@@ -825,10 +829,10 @@ function impStep2() {
 function impRead() { imp.p = readProf($('[data-prof=imp]')); }
 
 // Форма профиля: общая для окна импорта (r = 'imp') и карточки в «Настройках» (r = 'r1' / 'r2')
-const EMPTYP = () => ({ fio: '', title: '', city: '', salary: '', phone: '', email: '', expYears: '', about: '', skills: [], jobs: [], edu: [] });
+const EMPTYP = () => ({ fio: '', title: '', city: '', salary: '', phone: '', email: '', expYears: '', about: '', skills: [], jobs: [], eduLevel: '', edu: [], courses: [] });
 function profFields(p, r) {
   const f = (k, t, type = 'text') => `<div><label>${t}</label><input data-pf="${k}" type="${type}" value="${esc(p[k])}"></div>`;
-  return `<div class="grid2">${f('fio', 'ФИО')}${f('title', 'Желаемая должность')}${f('city', 'Город')}${f('salary', 'Зарплата, ₽', 'number')}${f('phone', 'Телефон')}${f('email', 'Почта')}${f('expYears', 'Опыт, лет', 'number')}</div>
+  return `<div class="grid2">${f('fio', 'ФИО')}${f('title', 'Желаемая должность')}${f('city', 'Город')}${f('salary', 'Зарплата, ₽', 'number')}${f('phone', 'Телефон')}${f('email', 'Почта')}${f('expYears', 'Опыт, лет', 'number')}${f('eduLevel', 'Уровень образования')}</div>
     <label>О себе</label><textarea data-pf="about">${esc(p.about)}</textarea>
     <label>Навыки <span class="hint">через запятую</span></label><textarea data-pf="skills" style="min-height:70px">${esc(p.skills.join(', '))}</textarea>
     <label>Опыт работы <span class="hint">${p.jobs.length ? 'мест: ' + p.jobs.length : 'не указан'}</span></label>
@@ -836,7 +840,8 @@ function profFields(p, r) {
       <label>Обязанности и достижения</label><textarea data-pj="text">${esc(j.text)}</textarea>
       <div class="row"><button data-act="profDelJob" data-id="${r}:${i}">Удалить место</button></div></div>`).join('')}
     <div class="row"><button data-act="profAddJob" data-id="${r}">Добавить место работы</button></div>
-    <label>Образование <span class="hint">по одному в строке</span></label><textarea data-pf="edu" style="min-height:70px">${esc(p.edu.join('\n'))}</textarea>`;
+    <label>Образование <span class="hint">по одному в строке</span></label><textarea data-pf="edu" style="min-height:70px">${esc(p.edu.join('\n'))}</textarea>
+    <label>Повышение квалификации, курсы <span class="hint">по одному в строке</span></label><textarea data-pf="courses" style="min-height:70px">${esc((p.courses || []).join('\n'))}</textarea>`;
 }
 function readProf(box) {
   const p = {};
@@ -844,6 +849,7 @@ function readProf(box) {
   p.salary = +p.salary || ''; p.expYears = +p.expYears || '';
   p.skills = p.skills.split(/[,\n]/).map(s => s.trim()).filter(Boolean);
   p.edu = p.edu.split('\n').map(s => s.trim()).filter(Boolean);
+  p.courses = p.courses.split('\n').map(s => s.trim()).filter(Boolean);
   p.jobs = [...box.querySelectorAll('.imp-job')].map(j => Object.fromEntries([...j.querySelectorAll('[data-pj]')].map(e => [e.dataset.pj, e.value.trim()])));
   return p;
 }

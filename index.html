@@ -121,7 +121,116 @@ function merge(s) {
   const d = structuredClone(DEF);
   return { ...d, ...s, settings: { ...d.settings, ...(s.settings || {}) }, templates: { ...d.templates, ...(s.templates || {}) }, vacancies: s.vacancies || {} };
 }
-function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
+function save() { localStorage.setItem(KEY, JSON.stringify(S)); syncSchedule(); }
+
+// Синхронизация через Google Диск: файл в скрытой папке приложения (drive.appdata)
+const SYNC = {
+  client: '756417920081-9s625rqlg5kv9o2rue4q9sp2831koaiu.apps.googleusercontent.com',
+  scope: 'https://www.googleapis.com/auth/drive.appdata',
+  file: 'job-search-sync.json', authKey: 'jobsSyncAuth', stateKey: 'jobsSyncState'
+};
+let syncStatus = '', syncTimer = null, syncBusy = false, syncAgain = false;
+const redirectUri = () => location.origin + location.pathname.replace(/[^\/]*$/, '');
+function getAuth() { try { const a = JSON.parse(localStorage.getItem(SYNC.authKey)); return a && a.token ? a : null; } catch (e) { return null; } }
+function setAuth(a) { a ? localStorage.setItem(SYNC.authKey, JSON.stringify(a)) : localStorage.removeItem(SYNC.authKey); }
+const authValid = a => !!(a && a.exp > Date.now() + 30000);
+
+function syncSignIn() {
+  const state = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+  localStorage.setItem(SYNC.stateKey, state);
+  const p = { client_id: SYNC.client, redirect_uri: redirectUri(), response_type: 'token', scope: SYNC.scope, include_granted_scopes: 'true', state };
+  location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams(p);
+}
+function syncSignOut() {
+  const a = getAuth();
+  setAuth(null); clearTimeout(syncTimer); syncStatus = '';
+  if (a) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(a.token), { method: 'POST' }).catch(() => {});
+  render(); toast('Вы вышли из Google');
+}
+function consumeHash() {
+  if (!/[#&](access_token|error)=/.test(location.hash)) return;
+  const p = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+  history.replaceState(null, '', location.pathname + location.search);
+  const expected = localStorage.getItem(SYNC.stateKey);
+  localStorage.removeItem(SYNC.stateKey);
+  if (!expected || p.state !== expected) { syncStatus = 'Вход не завершён — попробуйте ещё раз'; return; }
+  if (p.error) { syncStatus = p.error === 'access_denied' ? 'Доступ не разрешён' : 'Ошибка входа: ' + p.error; return; }
+  setAuth({ token: p.access_token, exp: Date.now() + (parseInt(p.expires_in, 10) || 3600) * 1000, email: '' });
+  drive('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)').then(r => r.json())
+    .then(j => { const a = getAuth(); if (a && j.user) { a.email = j.user.emailAddress; setAuth(a); renderSync(); } }).catch(() => {});
+}
+async function drive(url, opt = {}) {
+  const a = getAuth();
+  if (!authValid(a)) throw { auth: true };
+  const r = await fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + a.token } });
+  if (r.status === 401) { setAuth({ ...a, exp: 0 }); throw { auth: true }; }
+  if (!r.ok) throw new Error('Google Диск ответил ' + r.status);
+  return r;
+}
+function mergeIn(remote) {
+  let changed = false;
+  for (const [id, rv] of Object.entries(remote.vacancies || {})) {
+    const lv = S.vacancies[id];
+    if (!lv || (rv.upd || 0) > (lv.upd || 0)) { S.vacancies[id] = { ...rv, seen: lv ? lv.seen : rv.seen }; changed = true; }
+  }
+  if ((remote.setUpd || 0) > (S.setUpd || 0)) {
+    const m = merge(remote);
+    S.settings = m.settings; S.templates = m.templates; S.facts = m.facts; S.setUpd = remote.setUpd; changed = true;
+  }
+  return changed;
+}
+function syncSchedule() {
+  if (!authValid(getAuth())) return;
+  clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 5000);
+}
+async function syncNow() {
+  if (syncBusy) { syncAgain = true; return; }
+  clearTimeout(syncTimer);
+  syncBusy = true; syncStatus = 'Синхронизация…'; renderSync();
+  try {
+    const q = encodeURIComponent(`name='${SYNC.file}'`);
+    const list = await (await drive(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=createdTime&q=${q}&fields=files(id)`)).json();
+    const id = list.files && list.files[0] && list.files[0].id;
+    let changed = false;
+    if (id) changed = mergeIn(await (await drive(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json());
+    const data = JSON.stringify(S);
+    if (id) {
+      await drive(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: data });
+    } else {
+      const b = 'jobsync' + Date.now();
+      const body = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: SYNC.file, parents: ['appDataFolder'] })}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${data}\r\n--${b}--`;
+      await drive('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body });
+    }
+    localStorage.setItem(KEY, JSON.stringify(S));
+    syncStatus = 'Синхронизировано в ' + new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+    if (changed && tab !== 'set') render();
+  } catch (e) {
+    syncStatus = e.auth ? 'Срок входа истёк — войдите снова' : 'Ошибка синхронизации: ' + e.message;
+  }
+  syncBusy = false;
+  renderSync();
+  if (syncAgain) { syncAgain = false; syncSchedule(); }
+}
+function syncView() {
+  const a = getAuth();
+  if (!a) return `<div class="mut">Вход через Google сохраняет данные в скрытую папку приложения на вашем Google Диске: другие файлы Диска приложение не видит. На каждом устройстве, где вы войдёте, данные объединятся.</div>
+    ${syncStatus ? `<div class="err">${esc(syncStatus)}</div>` : ''}
+    <div class="row"><button class="pri" data-act="syncIn">Войти через Google</button></div>`;
+  const ok = authValid(a);
+  return `<div class="mut">${a.email ? 'Аккаунт: ' + esc(a.email) + ' · ' : ''}${esc(syncStatus || (ok ? 'Вход выполнен' : 'Срок входа истёк'))}</div>
+    <div class="row">${ok ? '<button class="pri" data-act="syncNow">Синхронизировать</button>' : '<button class="pri" data-act="syncIn">Войти снова</button>'}
+    <button data-act="syncOut">Выйти</button></div>`;
+}
+function syncBanner() {
+  const a = getAuth();
+  if (!a) return '';
+  if (!authValid(a)) return `<div class="row"><span class="err">Синхронизация с Google на паузе: срок входа истёк.</span><button data-act="syncIn">Войти снова</button></div>`;
+  return `<div class="mut" style="margin-top:6px">☁ ${esc(syncStatus || 'Синхронизация включена')}</div>`;
+}
+function renderSync() {
+  const el = $('#syncBox'); if (el) el.innerHTML = syncView();
+  const bn = $('#syncBanner'); if (bn) bn.innerHTML = syncBanner();
+}
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -197,7 +306,7 @@ function addManual() {
   if (!v.title) return toast('Заполните должность');
   const w = warns(v);
   if (w.length && !confirm('Внимание: ' + w.join('; ') + '. Всё равно добавить?')) return;
-  S.vacancies[id] = v; save(); render(); toast('Вакансия добавлена');
+  v.upd = Date.now(); S.vacancies[id] = v; save(); render(); toast('Вакансия добавлена');
 }
 
 function copyText(t) {
@@ -211,7 +320,7 @@ function copyText(t) {
 }
 
 function setStatus(v, st) {
-  v.status = st; v.seen = true;
+  v.status = st; v.seen = true; v.upd = Date.now();
   if ((st === 'applied' || st === 'invited' || st === 'rejected') && !v.appliedAt && st !== 'rejected') v.appliedAt = today();
   if (st === 'invited') v.invited = true;
   save();
@@ -257,6 +366,7 @@ function viewFeed() {
   return `<div class="card">
       <h2>Поиск на hh.ru <span class="hint">удалёнка, вся Россия, за ${S.settings.period > 3 ? 7 : S.settings.period} дн.</span></h2>
       <div class="links">${searchLinks()}</div>
+      <div id="syncBanner">${syncBanner()}</div>
       <details><summary>Добавить вакансию по ссылке</summary>
         <label>Ссылка на вакансию</label><input id="mUrl" placeholder="https://hh.ru/vacancy/123456">
         <div class="grid2">
@@ -312,7 +422,8 @@ function viewSet() {
       <label>Факты из опыта <span class="hint">строка: «ключевые слова через запятую | текст». В письмо попадают 1–2 факта с наибольшим числом совпадений. #1 / #2 — факт по умолчанию для резюме 1 / 2, если совпадений мало</span></label><textarea id="sFacts" style="min-height:220px">${esc(S.facts)}</textarea>
     </div>
     <div class="row"><button class="pri" data-act="saveSet">Сохранить настройки</button><button data-act="resetSet">Вернуть по умолчанию</button></div>
-    <div class="card" style="margin-top:12px"><h2>Бэкап</h2>
+    <div class="card" style="margin-top:12px"><h2>Синхронизация через Google Диск</h2><div id="syncBox">${syncView()}</div></div>
+    <div class="card"><h2>Бэкап</h2>
       <div class="mut">Все данные хранятся только в этом браузере. Экспорт — файл для бэкапа и переноса на другое устройство; импорт заменяет текущие данные.</div>
       <div class="row"><button data-act="export">Экспорт JSON</button><button data-act="import">Импорт JSON</button></div>
       <div class="mut" style="margin-top:6px">Вакансий в базе: ${Object.keys(S.vacancies).length}</div>
@@ -331,7 +442,7 @@ const acts = {
     const v = S.vacancies[id];
     copyText(letter(v));
     window.open(v.url, '_blank', 'noopener');
-    v.seen = true; save();
+    v.seen = true; v.upd = Date.now(); save();
     toast('Письмо скопировано. После отклика нажмите «Откликнулась»');
   },
   applied(id) { setStatus(S.vacancies[id], 'applied'); render(); toast('Перенесено в трекер'); },
@@ -342,12 +453,12 @@ const acts = {
     st.phrases = lines('#sPhrases'); st.stop = lines('#sStop');
     st.minSalary = +$('#sMin').value || 0; st.period = +$('#sPeriod').value;
     S.templates.r1 = $('#sT1').value; S.templates.r2 = $('#sT2').value; S.facts = $('#sFacts').value;
-    save(); toast('Сохранено');
+    S.setUpd = Date.now(); save(); toast('Сохранено');
   },
   resetSet() {
     if (!confirm('Вернуть фразы, стоп-слова, шаблоны и факты по умолчанию? Вакансии останутся.')) return;
     S.settings = structuredClone(DEF.settings); S.templates = structuredClone(DEF.templates); S.facts = DEF.facts;
-    save(); render(); toast('Настройки сброшены');
+    S.setUpd = Date.now(); save(); render(); toast('Настройки сброшены');
   },
   export() {
     const a = document.createElement('a');
@@ -355,7 +466,10 @@ const acts = {
     a.download = `jobs-backup-${today()}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   },
-  import() { $('#importFile').click(); }
+  import() { $('#importFile').click(); },
+  syncIn: syncSignIn,
+  syncOut: syncSignOut,
+  syncNow
 };
 
 document.addEventListener('click', e => {
@@ -373,6 +487,7 @@ document.addEventListener('change', e => {
   if (f === 'resume') v.resume = +el.value;
   else if (f === 'status') setStatus(v, el.value);
   else v[f] = el.value;
+  v.upd = Date.now();
   save();
   if (f !== 'note' && f !== 'appliedAt') render();
 });
@@ -383,12 +498,14 @@ $('#importFile').addEventListener('change', async e => {
     const d = JSON.parse(await file.text());
     if (!d.vacancies || !d.settings) throw new Error('не похоже на бэкап этого приложения');
     if (!confirm(`Заменить текущие данные бэкапом (${Object.keys(d.vacancies).length} вакансий)?`)) return;
-    S = merge(d); save(); render(); toast('Импорт выполнен');
+    S = merge(d); S.setUpd = Date.now(); Object.values(S.vacancies).forEach(v => v.upd = v.upd || Date.now()); save(); render(); toast('Импорт выполнен');
   } catch (err) { toast('Ошибка импорта: ' + err.message); }
   e.target.value = '';
 });
 
+consumeHash();
 render();
+if (authValid(getAuth())) syncNow();
 </script>
 </body>
 </html>

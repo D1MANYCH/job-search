@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Автоотклик hh.ru
 // @namespace    d1manych-job-search
-// @version      0.10
+// @version      0.11
 // @description  Автоотклик на вакансии hh.ru по категориям с письмом из резюме (данные из приложения «Поиск удалённой работы»)
 // @match        https://hh.ru/*
 // @match        https://*.hh.ru/*
@@ -29,7 +29,8 @@ const get = (k, d) => GM_getValue(k, d), set = (k, v) => GM_setValue(k, v);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const today = () => new Date().toLocaleDateString('sv');
 // прогон ведёт только вкладка, где его запустили: другие вкладки hh.ru с устаревшим состоянием его не подхватывают
-const TAB = sessionStorage.aaTab || (sessionStorage.aaTab = String(Date.now() + Math.random()));
+// номер хранится в window.name: он общий для hh.ru и поддоменов (perm.hh.ru), а sessionStorage у каждого поддомена свой
+const TAB = (/^aaTab:(.+)/.exec(window.name) || [])[1] || (window.name = 'aaTab:' + (sessionStorage.aaTab || String(Date.now() + Math.random()))).slice(6);
 const low = s => (s || '').toLowerCase();
 
 // ---------- страница приложения: забираем настройки, резюме и шаблоны ----------

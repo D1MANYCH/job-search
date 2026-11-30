@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Автоотклик hh.ru
 // @namespace    d1manych-job-search
-// @version      0.17
+// @version      0.18
 // @description  Автоотклик на вакансии hh.ru по категориям с письмом из резюме (данные из приложения «Поиск удалённой работы»)
 // @match        https://hh.ru/*
 // @match        https://*.hh.ru/*
@@ -420,6 +420,11 @@ async function handleForm() {
     if (res === 'limit') { finish('не отправлен: дневной лимит hh.ru', false); return stop('hh.ru сообщил о лимите откликов'); }
     if (res === 'captcha') return stop('капча после отправки — проверьте отклик вручную');
     if (res === 'ok') return finish('отправлен', true);
+    // окно отклика иногда не закрывается — ищем вакансию в списке откликов
+    try {
+      const d = await fetchDoc('/applicant/negotiations');
+      if ([...d.querySelectorAll('[data-qa="negotiations-item"] a[href*="/vacancy/"]')].some(a => (a.getAttribute('href').match(/vacancy\/(\d+)/) || [])[1] === String(v.id))) return finish('отправлен', true);
+    } catch (e) {}
     finish('не подтверждён: проверьте вручную', false);
   } catch (e) { finish('ошибка: ' + e.message, false); }
   finally { busy = false; draw(); }

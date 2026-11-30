@@ -37,11 +37,17 @@ h3 a:hover{color:var(--ac)}
 .mut{color:var(--mut);font-size:13px}
 .req{font-size:14px;margin:8px 0;color:var(--mut)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
-button,.btn{padding:8px 14px;border:1px solid var(--bd2);background:var(--card);border-radius:9px;font:inherit;font-size:14px;font-weight:500;cursor:pointer;color:var(--tx);text-decoration:none;display:inline-block;transition:background .15s,border-color .15s,color .15s,filter .15s}
-button:hover{background:var(--hover)}
+button,.btn{padding:8px 14px;border:1px solid transparent;background:var(--hover);border-radius:9px;font:inherit;font-size:14px;line-height:1.25;font-weight:500;cursor:pointer;color:var(--tx);text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:background .15s,border-color .15s,color .15s,filter .15s,transform .1s}
+button:hover{border-color:var(--bd2)}
+button:active:not(:disabled){transform:translateY(1px)}
 button.pri{background:var(--ac);color:var(--ac-tx);border-color:var(--ac)}
-button.pri:hover{background:var(--ac);filter:brightness(1.08)}
-button.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,transparent)}
+button.pri:hover{filter:brightness(1.08)}
+button.ok{background:var(--ok-soft);color:var(--ok)}
+button.ok:hover{border-color:color-mix(in srgb,var(--ok) 40%,transparent)}
+button.bad{background:var(--bad-soft);color:var(--bad)}
+button.bad:hover{border-color:color-mix(in srgb,var(--bad) 40%,transparent)}
+button.ghost{background:none;color:var(--mut)}
+button.ghost:hover{background:var(--hover);color:var(--tx);border-color:transparent}
 button:disabled{opacity:.5;cursor:wait}
 :focus-visible{outline:2px solid var(--ac);outline-offset:2px}
 .badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:500;background:var(--ac-soft);color:var(--ac);margin-right:4px}
@@ -54,6 +60,8 @@ textarea,input,select{width:100%;font:inherit;font-size:14px;padding:9px 11px;bo
 textarea:focus,input:focus,select:focus{outline:0;border-color:var(--ac);box-shadow:0 0 0 3px var(--ac-soft)}
 textarea{min-height:100px;resize:vertical}
 select.inl,input.inl{width:auto}
+input[type=checkbox]{width:16px;height:16px;padding:0;margin:0;flex:none;accent-color:var(--ac)}
+label.chk{display:flex;align-items:center;gap:8px;margin:6px 0;font-weight:500;cursor:pointer}
 label{display:block;margin:14px 0 6px;font-weight:600;font-size:13px}
 .hint{font-weight:400;color:var(--mut);font-size:12px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:12px}
@@ -466,10 +474,10 @@ function viewAuto() {
   return `<div class="card"><h2>Автоотклик</h2>
     ${autoLog ? `<div class="mut">Сегодня отправлено ${sent.filter(e => day(e.t) === d0).length}/${autoLog.limit} · всего в журнале ${sent.length}${last ? ` · последний ${fmtTime(last.t)}` : ''} · обновлено ${fmtTime(autoLog.ts)} (${esc(autoLog.src)})</div>`
       : '<div class="mut">Данных от скрипта пока нет. Откройте приложение в браузере, где установлен скрипт автоотклика, или загрузите файл журнала (кнопка «Журнал» в панели на hh.ru).</div>'}
-    ${autoState ? `<div style="margin-top:8px">${autoState.cats.map(k => `<label style="display:block"><input type="checkbox" data-f="autoCat" value="${esc(k.name)}" ${autoState.sel.includes(k.name) ? 'checked' : ''} ${autoState.active ? 'disabled' : ''}> ${esc(k.name)} <span class="mut">· резюме ${k.res}</span></label>`).join('')}</div>
+    ${autoState ? `<div style="margin-top:8px">${autoState.cats.map(k => `<label class="chk"><input type="checkbox" data-f="autoCat" value="${esc(k.name)}" ${autoState.sel.includes(k.name) ? 'checked' : ''} ${autoState.active ? 'disabled' : ''}><span>${esc(k.name)} <span class="mut">· резюме ${k.res}</span></span></label>`).join('')}</div>
     <div class="mut">${autoState.active ? (autoState.pending ? 'Запуск: жду вкладку hh.ru…' : `Идёт ${autoState.dry ? 'тест' : 'автоотклик'} во вкладке hh.ru — не закрывайте её · в очереди ${autoState.queue}${autoState.nextAt > Date.now() ? ` · следующий ${fmtTime(autoState.nextAt)}` : ''}`) : 'Остановлен'} · сегодня ${autoState.n}/${autoState.limit}</div>
-    <div class="row" style="margin-top:8px">${autoState.active ? '<button data-act="autoStop">Стоп</button>' : '<button data-act="autoStart">Автоотклик</button><button data-act="autoStart" data-id="dry">Тест (не отправлять)</button>'}</div>` : ''}
-    <div class="row" style="margin-top:8px"><button data-act="autoGet">Обновить из скрипта</button><button data-act="autoFile">Загрузить файл журнала</button></div>
+    <div class="row" style="margin-top:8px">${autoState.active ? '<button class="bad" data-act="autoStop">Стоп</button>' : '<button class="pri" data-act="autoStart">Автоотклик</button><button data-act="autoStart" data-id="dry">Тест (не отправлять)</button>'}</div>` : ''}
+    <div class="row" style="margin-top:8px"><button class="ghost" data-act="autoGet">Обновить из скрипта</button><button class="ghost" data-act="autoFile">Загрузить файл журнала</button></div>
     ${L.length ? `<details ${autoOpen ? 'open' : ''}><summary>Журнал скрипта (${L.length})</summary>
       <select data-f="autoFilter" style="margin:8px 0">${[['all', 'Все записи'], ['ok', 'Отправлено'], ['skip', 'Пропуски'], ['test', 'Тест'], ['err', 'Ошибки и прочее']].map(([k, n]) => `<option value="${k}" ${k === autoFilter ? 'selected' : ''}>${n}</option>`).join('')}</select>
       ${shown.map(e => `<div class="${autoKind(e) === 'ok' ? '' : 'mut'}" style="font-size:13px;margin:2px 0">${fmtTime(e.t)} · ${e.id ? `<a href="https://hh.ru/vacancy/${esc(e.id)}" target="_blank" rel="noopener">${esc(e.title || e.id)}</a>` : ''}${e.company ? ' · ' + esc(e.company) : ''}${e.cat ? ' · ' + esc(e.cat) : ''} — ${esc(e.status)}</div>`).join('') || '<div class="mut">Нет записей.</div>'}
@@ -501,7 +509,7 @@ function card(v, track) {
     <div class="row">
       <button class="pri" data-act="copyOpen" data-id="${v.id}">Скопировать письмо и открыть вакансию</button>
       ${!track ? `<button class="ok" data-act="applied" data-id="${v.id}">Откликнулась</button>
-      <button data-act="hide" data-id="${v.id}">Скрыть</button>` : ''}
+      <button class="ghost" data-act="hide" data-id="${v.id}">Скрыть</button>` : ''}
     </div>
   </div>`;
 }
@@ -572,7 +580,7 @@ function viewSet() {
     <div class="card" id="tImp"><h2>Профиль из резюме</h2>
       <div class="mut">Импорт берёт имя, должность, опыт и навыки из резюме на hh.ru и других сайтах, чтобы письма заполнялись сами. Данные хранятся только в этом браузере и на вашем Google Диске.</div>
       <div class="row"><select class="inl" data-f="profR">${Object.entries(RN).map(([r, n]) => `<option value="${r}" ${r === profR ? 'selected' : ''}>${n}</option>`).join('')}</select><button class="pri" data-act="impOpen">Импорт резюме</button></div>
-      ${['r1', 'r2'].map(r => `<div data-prof="${r}" ${r === profR ? '' : 'hidden'}>${S.profile?.[r] ? profFields(S.profile[r], r) + `<div class="row"><button data-act="profDel" data-id="${r}">Удалить профиль</button></div>`
+      ${['r1', 'r2'].map(r => `<div data-prof="${r}" ${r === profR ? '' : 'hidden'}>${S.profile?.[r] ? profFields(S.profile[r], r) + `<div class="row"><button class="bad" data-act="profDel" data-id="${r}">Удалить профиль</button></div>`
         : `<div class="mut" style="margin-top:10px">Профиль не заполнен. Импортируйте резюме или заполните вручную.</div><div class="row"><button data-act="profNew" data-id="${r}">Заполнить вручную</button></div>`}</div>`).join('')}
     </div>
     <div class="card" id="tTpl"><h2>Письма</h2>
@@ -583,7 +591,7 @@ function viewSet() {
       ${(drafts = factDrafts()).length ? `<label>Черновики фактов из профиля <span class="hint">найдены в опыте работы; «Добавить» дописывает строку в факты выше, затем нажмите «Сохранить настройки»</span></label>
         ${drafts.map((d, i) => `<div class="row" style="margin-top:6px;flex-wrap:nowrap"><span class="mut" style="flex:1">${esc(d)}</span><button data-act="factAdd" data-id="${i}">Добавить</button></div>`).join('')}` : ''}
     </div>
-    <div class="row"><button class="pri" data-act="saveSet">Сохранить настройки</button><button data-act="resetSet">Вернуть по умолчанию</button></div>
+    <div class="row"><button class="pri" data-act="saveSet">Сохранить настройки</button><button class="ghost" data-act="resetSet">Вернуть по умолчанию</button></div>
     <div class="card" style="margin-top:12px"><h2>Синхронизация через Google Диск</h2><div id="syncBox">${syncView()}</div></div>
     <div class="card"><h2>Бэкап</h2>
       <div class="mut">Все данные хранятся только в этом браузере. Экспорт — файл для бэкапа и переноса на другое устройство; импорт заменяет текущие данные.</div>
@@ -907,7 +915,7 @@ function impStep2() {
   $('#impBody').innerHTML = `<h2>Что распознано</h2>
     <div class="mut">${esc(RN[imp.r])}. ${got < 2 ? 'Почти ничего не распознано — проверьте, что вставлен весь текст резюме. ' : ''}Проверьте и поправьте поля; пустое поле — распознать не удалось.</div>
     <div data-prof="imp">${profFields(p, 'imp')}</div>
-    <div class="row"><button class="pri" data-act="impSave">Сохранить в профиль</button><button data-act="impBack">Назад</button></div>`;
+    <div class="row"><button class="pri" data-act="impSave">Сохранить в профиль</button><button class="ghost" data-act="impBack">Назад</button></div>`;
   $('#imp').scrollTop = 0;
 }
 function impRead() { imp.p = readProf($('[data-prof=imp]')); }
@@ -922,7 +930,7 @@ function profFields(p, r) {
     <label>Опыт работы <span class="hint">${p.jobs.length ? 'мест: ' + p.jobs.length : 'не указан'}</span></label>
     ${p.jobs.map((j, i) => `<div class="imp-job"><div class="grid2">${[['company', 'Компания'], ['role', 'Должность'], ['period', 'Период']].map(([k, t]) => `<div><label>${t}</label><input data-pj="${k}" value="${esc(j[k])}"></div>`).join('')}</div>
       <label>Обязанности и достижения</label><textarea data-pj="text">${esc(j.text)}</textarea>
-      <div class="row"><button data-act="profDelJob" data-id="${r}:${i}">Удалить место</button></div></div>`).join('')}
+      <div class="row"><button class="bad" data-act="profDelJob" data-id="${r}:${i}">Удалить место</button></div></div>`).join('')}
     <div class="row"><button data-act="profAddJob" data-id="${r}">Добавить место работы</button></div>
     <label>Образование <span class="hint">по одному в строке</span></label><textarea data-pf="edu" style="min-height:70px">${esc(p.edu.join('\n'))}</textarea>
     <label>Повышение квалификации, курсы <span class="hint">по одному в строке</span></label><textarea data-pf="courses" style="min-height:70px">${esc((p.courses || []).join('\n'))}</textarea>`;
@@ -977,7 +985,7 @@ function tourShow() {
         <button class="tour-x" data-tour="end" aria-label="Пропустить обучение">✕</button>
         <div class="tour-step"></div><h4></h4><p></p>
         <div class="tour-foot"><div class="tour-dots"></div>
-          <div class="row"><button data-tour="prev">Назад</button><button class="pri" data-tour="next"></button></div></div>
+          <div class="row"><button class="ghost" data-tour="prev">Назад</button><button class="pri" data-tour="next"></button></div></div>
       </div>`;
     el.addEventListener('click', e => {
       const a = e.target.closest('[data-tour]')?.dataset.tour;

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Автоотклик hh.ru
 // @namespace    d1manych-job-search
-// @version      0.20
+// @version      0.19
 // @description  Автоотклик на вакансии hh.ru по категориям с письмом из резюме (данные из приложения «Поиск удалённой работы»)
 // @match        https://hh.ru/*
 // @match        https://*.hh.ru/*
@@ -327,7 +327,7 @@ function setValue(el, val) {
   el.dispatchEvent(new Event('input', { bubbles: true }));
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }
-const isCaptcha = () => /captcha|капч/i.test(document.body.innerText.replace(document.getElementById('aaPanel')?.innerText || '', '').slice(0, 5000)) || document.querySelector('[data-qa*="captcha"], iframe[src*="captcha"]');
+const isCaptcha = () => /captcha|капч/i.test(document.body.innerText.slice(0, 5000)) || document.querySelector('[data-qa*="captcha"], iframe[src*="captcha"]');
 
 async function handleForm() {
   const r = run(), v = r.current;

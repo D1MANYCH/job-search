@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Автоотклик hh.ru
 // @namespace    d1manych-job-search
-// @version      0.15
+// @version      0.16
 // @description  Автоотклик на вакансии hh.ru по категориям с письмом из резюме (данные из приложения «Поиск удалённой работы»)
 // @match        https://hh.ru/*
 // @match        https://*.hh.ru/*
@@ -161,8 +161,11 @@ function rejectReason(A, v) {
   // стоп-слово не действует в категории, чьи фразы поиска его содержат («Продажи» не режет «Продажи IT/SaaS»)
   const ph = low((cats().find(c => c.name === v.cat)?.phrases || []).join(' '));
   const own = w => (low(w).match(/[a-zа-яё]{4,}/g) || []).every(x => ph.includes(x.slice(0, 5)));
-  const hits = (A.settings?.stop || []).filter(w => w && t.includes(low(w)) && !own(w));
+  const hits = (A.settings?.stop || []).filter(w => w && t.includes(low(w)) && !own(w))
+    .concat((A.settings?.stopTitle || []).filter(w => w && low(v.title).includes(low(w)) && !own(w)));
   if (hits.length) return 'стоп-слова: ' + hits.join(', ');
+  // нужна только полная удалёнка: формат работы со страницы вакансии, если hh.ru его показывает
+  if (/гибрид|на месте|разъезд/.test(low(v.format))) return 'формат работы: ' + v.format.replace(/^формат работы:?\s*/i, '');
   const top = salaryTop(v.salaryText), min = A.settings?.minSalary || 0;
   if (top && min && top < min) return `зарплата ${top.toLocaleString('ru-RU')} ₽ ниже минимума`;
   return '';
@@ -189,6 +192,13 @@ if (!get('fix14')) {
   const norm = s => (s || '').replace(/\s+/g, ' ').trim();
   if (norm(get('cats', '')) === norm(OLD_CATS)) set('cats', DEF_CATS);
   set('fix14', 1);
+}
+// 0.16: «продажи» проверяются только в названии — пропущенные только из-за них вакансии проверяются заново
+if (!get('fix16')) {
+  const bad = new Set(get('log', []).filter(e => /^пропуск: стоп-слова: /.test(e.status || '') && e.status.replace(/^пропуск: стоп-слова: /, '').split(', ').every(w => /продаж/i.test(w))).map(e => e.id));
+  set('done', get('done', []).filter(id => !bad.has(id)));
+  const r = run(); if (r.queue?.length && !r.current) setRun({ ...r, queue: [] });
+  set('fix16', 1);
 }
 // 0.15: проверка слов фразы в названии — старая очередь сбрасывается
 if (!get('fix15')) { const r = run(); if (r.queue?.length && !r.current) setRun({ ...r, queue: [] }); set('fix15', 1); }
@@ -285,6 +295,7 @@ async function tick() {
       const d = await fetchDoc(`/vacancy/${v.id}`);
       v.req = d.querySelector('[data-qa="vacancy-description"]')?.textContent || '';
       v.salaryText = d.querySelector('[data-qa="vacancy-salary"]')?.textContent || '';
+      v.format = d.querySelector('[data-qa="work-formats-text"]')?.textContent || '';
       const why = rejectReason(A, v);
       if (why) { markDone(v.id); addLog({ id: v.id, title: v.title, company: v.company, cat: v.cat, status: 'пропуск: ' + why }); save({ queue: r.queue }); await sleep(1500); continue; }
       v.letter = letter(A, v, v.res);

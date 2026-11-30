@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Автоотклик hh.ru
 // @namespace    d1manych-job-search
-// @version      0.5
+// @version      0.9
 // @description  Автоотклик на вакансии hh.ru по категориям с письмом из резюме (данные из приложения «Поиск удалённой работы»)
 // @match        https://hh.ru/*
 // @match        https://*.hh.ru/*
@@ -10,6 +10,9 @@
 // @grant        GM_setValue
 // @grant        GM_addValueChangeListener
 // @run-at       document-idle
+// @noframes
+// @updateURL    https://d1manych.github.io/job-search/hh-autoapply.user.js
+// @downloadURL  https://d1manych.github.io/job-search/hh-autoapply.user.js
 // ==/UserScript==
 (function () {
 'use strict';
@@ -24,7 +27,9 @@ const RES_KEY = { 1: 'account manager', 2: 'продаж' };
 
 const get = (k, d) => GM_getValue(k, d), set = (k, v) => GM_setValue(k, v);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Date().toLocaleDateString('sv');
+// прогон ведёт только вкладка, где его запустили: другие вкладки hh.ru с устаревшим состоянием его не подхватывают
+const TAB = sessionStorage.aaTab || (sessionStorage.aaTab = String(Date.now() + Math.random()));
 const low = s => (s || '').toLowerCase();
 
 // ---------- страница приложения: забираем настройки, резюме и шаблоны ----------
@@ -46,6 +51,14 @@ if (location.host === 'd1manych.github.io') {
   sendLog();
   return;
 }
+
+// ---------- вкладки hh.ru: прогон только при одной открытой ----------
+// фоновые вкладки Chrome тормозит до раза в минуту, поэтому вкладка считается живой 90 с
+const TAB_TTL = 90e3;
+function beat() { const t = get('tabs', {}), now = Date.now(); for (const k in t) if (now - t[k] > TAB_TTL) delete t[k]; t[TAB] = now; set('tabs', t); }
+const otherTabs = () => { const t = get('tabs', {}), now = Date.now(); return Object.keys(t).filter(k => k !== TAB && now - t[k] < TAB_TTL).length; };
+beat(); setInterval(beat, 20e3);
+addEventListener('pagehide', e => { if (!e.persisted) { const t = get('tabs', {}); delete t[TAB]; set('tabs', t); } });
 
 // ---------- письмо (перенесено из приложения: letter/pickFacts/factDrafts/profSub) ----------
 const TPL_PH = ['У меня {опыт_лет} опыта работы с клиентами, последнее место — {последнее_место}.', 'У меня {опыт_лет} опыта в продажах, последнее место — {последнее_место}.'];
@@ -131,6 +144,17 @@ function counter() { const c = get('count', { d: today(), n: 0 }); return c.d ==
 function addLog(e) { const l = get('log', []); l.push({ t: new Date().toISOString(), ...e }); set('log', l.slice(-2000)); draw(); }
 const done = () => new Set(get('done', []));
 function markDone(id) { const d = get('done', []); if (!d.includes(id)) { d.push(id); set('done', d.slice(-5000)); } }
+// 0.6 ошибочно пропускала вакансии по тексту «ответить на вопросы» — возвращаем их в очередь
+if (!get('fix07')) {
+  const bad = new Set(get('log', []).filter(e => e.status === 'пропуск: вопросы работодателя').map(e => e.id));
+  set('done', get('done', []).filter(id => !bad.has(id))); set('fix07', 1);
+}
+// 0.7: тестовую вакансию через минуту помечала «форма не найдена» другая вкладка — возвращаем в очередь
+if (!get('fix08')) {
+  const log = get('log', []), tested = new Set(log.filter(e => /^тест: форма заполнена/.test(e.status || '')).map(e => e.id));
+  const bad = new Set(log.filter(e => e.status === 'пропуск: форма отклика не найдена' && tested.has(e.id)).map(e => e.id));
+  set('done', get('done', []).filter(id => !bad.has(id))); set('fix08', 1);
+}
 
 // ---------- сбор вакансий ----------
 async function fetchDoc(url) {
@@ -186,8 +210,9 @@ async function start(dry) {
   if (!A?.templates) return alert('Сначала откройте приложение d1manych.github.io/job-search с установленным скриптом — оттуда берутся резюме и шаблоны.');
   const selected = [...document.querySelectorAll('#aaCats input:checked')].map(i => i.value);
   if (!selected.length) return alert('Отметьте хотя бы одну категорию.');
+  if (otherTabs()) return alert('Открыто несколько вкладок hh.ru. Закройте все, кроме этой, и запустите снова (закрытая вкладка перестаёт учитываться через минуту-полторы).');
   if (run().active) return;
-  setRun({ active: true, id: Date.now(), dry, selected, queue: [], nextAt: 0 });
+  setRun({ active: true, id: Date.now(), owner: TAB, dry, selected, queue: [], nextAt: 0 });
   draw(); tick();
 }
 function stop(why) { setRun({ ...run(), active: false, current: null }); if (why) addLog({ status: 'остановлено: ' + why }); draw(); }
@@ -195,7 +220,8 @@ function stop(why) { setRun({ ...run(), active: false, current: null }); if (why
 let busy = false;
 async function tick() {
   const r = run();
-  if (!r.active || busy) return;
+  if (!r.active || busy || r.owner !== TAB) return;
+  if (otherTabs()) return stop('открыта ещё одна вкладка hh.ru — закройте её и запустите снова');
   if (r.current) return handleForm(); // на странице отклика — продолжаем
   if (Date.now() < r.nextAt || Date.now() - get('lastSent', 0) < PAUSE_MIN * 60e3) return draw();
   if (counter().n >= DAY_LIMIT) { draw(); return status(`Лимит ${DAY_LIMIT} на сегодня. Продолжу завтра.`); }
@@ -244,7 +270,7 @@ const isCaptcha = () => /captcha|капч/i.test(document.body.innerText.slice(0
 
 async function handleForm() {
   const r = run(), v = r.current;
-  if (busy) return;
+  if (busy || r.owner !== TAB) return;
   // защита от устаревшего состояния после перехода между страницами
   if (done().has(v.id) || Date.now() - get('lastSent', 0) < PAUSE_MIN * 60e3) { setRun({ ...r, current: null }); return draw(); }
   busy = true;
@@ -275,6 +301,8 @@ async function handleForm() {
     }
     if (/Вы откликнулись/i.test(document.body.innerText) || /повторно/i.test(root.querySelector('[data-qa="vacancy-response-submit-popup"]')?.textContent || '')) return finish('уже был отклик', false);
     if (root.querySelector('[data-qa="employer-asking-for-test"]')) return finish('пропуск: анкета работодателя', false);
+    const page = (document.querySelector('main') || root).innerText;
+    if (/может получить отказ/i.test(page)) return finish('пропуск: hh.ru предупреждает об отказе', false);
     const relocate = document.querySelector('[data-qa="relocation-warning-confirm"]');
     if (relocate) { relocate.click(); await sleep(1000); }
 
@@ -368,7 +396,7 @@ function draw() {
     </div>
     <div style="margin-top:6px">Сегодня: ${c.n}/${DAY_LIMIT}${r.active ? ` · в очереди ${r.queue?.length || 0}${left ? ` · следующий через ${left} мин` : ''}` : ''}</div>
     ${statusText ? `<div style="color:#555">${statusText}</div>` : ''}
-    <div style="margin-top:6px;border-top:1px solid #eee;padding-top:4px">${log.slice(-6).reverse().map(e => `<div style="color:${/^отправлен/.test(e.status) ? '#2e7d32' : '#666'}">${e.t.slice(11, 16)} ${e.title ? (e.title.slice(0, 40) + ' — ') : ''}${e.status}</div>`).join('')}</div>`;
+    <div style="margin-top:6px;border-top:1px solid #eee;padding-top:4px">${log.slice(-6).reverse().map(e => `<div style="color:${/^отправлен/.test(e.status) ? '#2e7d32' : '#666'}">${new Date(e.t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })} ${e.title ? (e.title.slice(0, 40) + ' — ') : ''}${e.status}</div>`).join('')}</div>`;
   p.querySelectorAll('#aaCats input').forEach(i => i.onchange = () => set('lastSel', [...p.querySelectorAll('#aaCats input:checked')].map(x => x.value)));
 }
 

@@ -105,6 +105,7 @@ pre.letter{white-space:pre-wrap;background:var(--hover);padding:12px 14px;border
 <main id="app"></main>
 <div id="toast"></div>
 <input type="file" id="importFile" accept=".json,application/json" hidden>
+<input type="file" id="autoFile" accept=".json,application/json" hidden>
 <input type="file" id="impFileIn" accept=".pdf,.docx,.rtf,.txt,.doc" hidden>
 
 <script>
@@ -157,6 +158,10 @@ const W1 = ['сопровожд', 'customer success', 'account', 'аккаунт
 const W2 = ['продаж', 'sales', 'тендер', 'закупк', 'привлечен', 'холодн', 'новых клиент', 'выручк', 'bdm', 'business development', 'развитию бизнес'];
 
 let S = load(), tab = 'feed', trackFilter = 'active', profR = 'r1';
+// журнал скрипта автоотклика: { log, limit, ts, src } — локально, без синхронизации
+const AUTO_KEY = 'jobsAutoLog', AUTO_OK = /^(отправлен|уже был отклик)/;
+let autoLog = null, autoFilter = 'all', autoOpen = false, autoAsked = 0;
+try { autoLog = JSON.parse(localStorage.getItem(AUTO_KEY)); } catch (e) {}
 
 function load() {
   try {
@@ -411,6 +416,50 @@ function setStatus(v, st) {
   save();
 }
 
+function importAutoLog(log) {
+  let n = 0;
+  log.forEach(e => {
+    if (!e || !e.id || !e.t || !AUTO_OK.test(e.status || '')) return;
+    const d = e.t.slice(0, 10);
+    let v = S.vacancies[e.id], ch = false;
+    if (!v) {
+      v = S.vacancies[e.id] = { id: String(e.id), title: e.title || 'Вакансия ' + e.id, company: e.company || '', salary: null, date: e.t, url: `https://hh.ru/vacancy/${e.id}`, req: '', resp: '', status: 'applied', seen: true, appliedAt: d, note: '', added: e.t, src: 'auto' };
+      ch = true;
+    } else if (v.status === 'new' || v.status === 'hidden') { v.status = 'applied'; v.seen = true; v.appliedAt = v.appliedAt || d; ch = true; }
+    if (!v.auto) { v.auto = { cat: e.cat || '', t: e.t }; if (e.resume && !v.resume) v.resume = +e.resume; ch = true; }
+    if (ch) { v.upd = Date.now(); n++; }
+  });
+  return n;
+}
+function gotAutoLog(log, limit, src) {
+  autoLog = { log: log.slice(-300), limit: limit || 30, ts: Date.now(), src };
+  try { localStorage.setItem(AUTO_KEY, JSON.stringify(autoLog)); } catch (e) {}
+  const n = importAutoLog(log);
+  if (n) save();
+  if (tab === 'track' && !(document.activeElement && document.activeElement.matches('textarea,input'))) render();
+  return n;
+}
+addEventListener('message', e => {
+  if (e.origin !== location.origin || !e.data || e.data.type !== 'hh-aa-log' || !Array.isArray(e.data.log)) return;
+  gotAutoLog(e.data.log, e.data.limit, 'скрипт');
+});
+const fmtTime = t => new Date(t).toLocaleString('ru', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const autoKind = e => /^отправлен/.test(e.status) ? 'ok' : /^(пропуск|уже был)/.test(e.status) ? 'skip' : /^тест/.test(e.status) ? 'test' : 'err';
+function viewAuto() {
+  const L = (autoLog && autoLog.log) || [], d0 = new Date().toISOString().slice(0, 10);
+  const sent = L.filter(e => autoKind(e) === 'ok'), last = sent[sent.length - 1];
+  const shown = L.filter(e => autoFilter === 'all' || autoKind(e) === autoFilter).slice(-100).reverse();
+  return `<div class="card"><h2>Автоотклик</h2>
+    ${autoLog ? `<div class="mut">Сегодня отправлено ${sent.filter(e => e.t.slice(0, 10) === d0).length}/${autoLog.limit} · всего в журнале ${sent.length}${last ? ` · последний ${fmtTime(last.t)}` : ''} · обновлено ${fmtTime(autoLog.ts)} (${esc(autoLog.src)})</div>`
+      : '<div class="mut">Данных от скрипта пока нет. Откройте приложение в браузере, где установлен скрипт автоотклика, или загрузите файл журнала (кнопка «Журнал» в панели на hh.ru).</div>'}
+    <div class="row" style="margin-top:8px"><button data-act="autoGet">Обновить из скрипта</button><button data-act="autoFile">Загрузить файл журнала</button></div>
+    ${L.length ? `<details ${autoOpen ? 'open' : ''}><summary>Журнал скрипта (${L.length})</summary>
+      <select data-f="autoFilter" style="margin:8px 0">${[['all', 'Все записи'], ['ok', 'Отправлено'], ['skip', 'Пропуски'], ['test', 'Тест'], ['err', 'Ошибки и прочее']].map(([k, n]) => `<option value="${k}" ${k === autoFilter ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      ${shown.map(e => `<div class="${autoKind(e) === 'ok' ? '' : 'mut'}" style="font-size:13px;margin:2px 0">${fmtTime(e.t)} · ${e.id ? `<a href="https://hh.ru/vacancy/${esc(e.id)}" target="_blank" rel="noopener">${esc(e.title || e.id)}</a>` : ''}${e.company ? ' · ' + esc(e.company) : ''}${e.cat ? ' · ' + esc(e.cat) : ''} — ${esc(e.status)}</div>`).join('') || '<div class="mut">Нет записей.</div>'}
+    </details>` : ''}
+  </div>`;
+}
+
 function card(v, track) {
   const r = resumeOf(v);
   const req = [v.req, v.resp].filter(Boolean).join(' ');
@@ -421,6 +470,7 @@ function card(v, track) {
     <div class="row" style="margin-top:4px">
       ${!v.seen && v.status === 'new' ? '<span class="badge b-new">NEW</span>' : ''}
       ${track ? `<span class="badge b-${v.status}">${STATUS[v.status]}</span>` : ''}
+      ${v.auto ? `<span class="badge">авто${v.auto.cat ? ' · ' + esc(v.auto.cat) : ''}</span>` : ''}
       <select class="inl" data-f="resume" data-id="${v.id}">${[1, 2].map(n => `<option value="${n}" ${n === r ? 'selected' : ''}>${RES[n]}${!v.resume && n === r ? ' (подсказка)' : ''}</option>`).join('')}</select>
     </div>
     ${warns(v).length ? `<div class="err">⚠ ${esc(warns(v).join('; '))}</div>` : ''}
@@ -479,7 +529,7 @@ function viewTrack() {
   const conv = applied.length ? Math.round(inv / applied.length * 100) + '%' : '—';
   const flt = { active: v => ['applied', 'invited'].includes(v.status), all: v => v.status !== 'new', applied: v => v.status === 'applied', invited: v => v.status === 'invited', rejected: v => v.status === 'rejected', hidden: v => v.status === 'hidden' };
   const list = all.filter(flt[trackFilter]).sort((a, b) => (b.appliedAt || b.added).localeCompare(a.appliedAt || a.added));
-  return `<div class="stats">
+  return `${viewAuto()}<div class="stats">
       <div class="stat"><b>${week}</b><span class="mut">откликов за неделю</span></div>
       <div class="stat"><b>${applied.length}</b><span class="mut">откликов всего</span></div>
       <div class="stat"><b>${inv}</b><span class="mut">приглашений</span></div>
@@ -541,6 +591,11 @@ const acts = {
   },
   applied(id) { setStatus(S.vacancies[id], 'applied'); render(); toast('Перенесено в трекер'); },
   hide(id) { setStatus(S.vacancies[id], 'hidden'); render(); },
+  autoGet() {
+    autoAsked = Date.now(); postMessage({ type: 'hh-aa-get' }, '*');
+    setTimeout(() => toast(autoLog && autoLog.ts >= autoAsked ? 'Журнал обновлён' : 'Скрипт автоотклика не ответил — он установлен в этом браузере? Можно загрузить файл журнала.'), 1500);
+  },
+  autoFile() { $('#autoFile').click(); },
   seenAll() { Object.values(S.vacancies).forEach(v => v.seen = true); save(); render(); },
   saveSet() {
     const st = S.settings;
@@ -955,6 +1010,7 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const el = e.target, f = el.dataset.f;
   if (!f) return;
+  if (f === 'autoFilter') { autoFilter = el.value; autoOpen = true; return render(); }
   if (f === 'trackFilter') { trackFilter = el.value; return render(); }
   if (f === 'profR') { profR = el.value; document.querySelectorAll('#tImp [data-prof]').forEach(b => b.hidden = b.dataset.prof !== profR); return; }
   const v = S.vacancies[el.dataset.id];
@@ -986,6 +1042,16 @@ $('#importFile').addEventListener('change', async e => {
     S = merge(d); S.setUpd = Date.now(); Object.values(S.vacancies).forEach(v => v.upd = v.upd || Date.now()); save(); render(); toast('Импорт выполнен');
   } catch (err) { toast('Ошибка импорта: ' + err.message); }
   e.target.value = '';
+});
+$('#autoFile').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const log = JSON.parse(await file.text());
+    if (!Array.isArray(log) || log.some(x => !x || !x.t || !x.status)) throw new Error('не похоже на журнал автоотклика');
+    toast(`Журнал загружен, новых откликов в трекере: ${gotAutoLog(log, null, 'файл')}`);
+  } catch (err) { toast('Ошибка: ' + err.message); }
 });
 
 consumeHash();

@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         Автоотклик hh.ru
 // @namespace    d1manych-job-search
-// @version      0.1
+// @version      0.2
 // @description  Автоотклик на вакансии hh.ru по категориям с письмом из резюме (данные из приложения «Поиск удалённой работы»)
 // @match        https://hh.ru/*
 // @match        https://*.hh.ru/*
 // @match        https://d1manych.github.io/job-search/*
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_addValueChangeListener
 // @run-at       document-idle
 // ==/UserScript==
 (function () {
@@ -38,6 +39,11 @@ if (location.host === 'd1manych.github.io') {
       document.body.append(n); setTimeout(() => n.remove(), 4000);
     }
   } catch (e) {}
+  // журнал автооткликов — в приложение (при открытии, по запросу и при каждой новой записи)
+  const sendLog = () => window.postMessage({ type: 'hh-aa-log', log: get('log', []), limit: DAY_LIMIT }, location.origin);
+  window.addEventListener('message', e => { if (e.origin === location.origin && e.data && e.data.type === 'hh-aa-get') sendLog(); });
+  GM_addValueChangeListener('log', sendLog);
+  sendLog();
   return;
 }
 

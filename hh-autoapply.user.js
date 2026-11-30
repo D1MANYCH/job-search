@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Автоотклик hh.ru
 // @namespace    d1manych-job-search
-// @version      0.14
+// @version      0.15
 // @description  Автоотклик на вакансии hh.ru по категориям с письмом из резюме (данные из приложения «Поиск удалённой работы»)
 // @match        https://hh.ru/*
 // @match        https://*.hh.ru/*
@@ -190,6 +190,8 @@ if (!get('fix14')) {
   if (norm(get('cats', '')) === norm(OLD_CATS)) set('cats', DEF_CATS);
   set('fix14', 1);
 }
+// 0.15: проверка слов фразы в названии — старая очередь сбрасывается
+if (!get('fix15')) { const r = run(); if (r.queue?.length && !r.current) setRun({ ...r, queue: [] }); set('fix15', 1); }
 
 // ---------- сбор вакансий ----------
 async function fetchDoc(url) {
@@ -217,12 +219,16 @@ async function buildQueue(A, selected) {
   const period = Math.min(A.settings?.period || 3, 7);
   for (const c of cats().filter(c => selected.includes(c.name))) {
     for (const ph of c.phrases) {
+      // hh.ru подмешивает синонимы даже к фразе в кавычках — в названии должны быть все слова фразы (по основе)
+      const need = (low(ph).match(/[a-zа-яё0-9]{2,}/g) || []).filter(w => !['по', 'на', 'для'].includes(w)).map(w => w.slice(0, 5));
       for (let p = 0; p < SEARCH_PAGES; p++) {
         const d = await fetchDoc(`/search/vacancy?text=${encodeURIComponent(ph.includes('"') ? ph : `"${ph}"`)}&search_field=name&work_format=REMOTE&area=113&search_period=${period}&order_by=publication_time&page=${p}`);
         const cards = [...d.querySelectorAll('[data-qa~="vacancy-serp__vacancy"]')];
         for (const card of cards) {
           const id = card.querySelector('a[data-qa="serp-item__title"]')?.getAttribute('href')?.match(/vacancy\/(\d+)/)?.[1];
           if (!id || seen.has(id) || skip.has(id)) continue;
+          const name = low(card.querySelector('[data-qa="serp-item__title-text"]')?.textContent);
+          if (!need.every(w => name.includes(w))) continue;
           seen.add(id);
           if (!card.querySelector('[data-qa="vacancy-serp__vacancy_response"]') || /Вы откликнулись/i.test(card.textContent)) continue;
           const title = card.querySelector('[data-qa="serp-item__title-text"]')?.textContent.trim() || '';

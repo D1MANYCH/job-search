@@ -111,13 +111,15 @@ pre.letter{white-space:pre-wrap;background:var(--hover);padding:12px 14px;border
 <script>
 const KEY = 'jobsApp';
 const TPL_PH = ['У меня {опыт_лет} опыта работы с клиентами, последнее место — {последнее_место}.', 'У меня {опыт_лет} опыта в продажах, последнее место — {последнее_место}.'];
+const OFFICE = ['гибрид', 'в офисе', 'посещение офиса', 'выход в офис', 'приезжать в офис', 'выезд', 'разъезд', 'командировк'];
 const DEF = {
   settings: {
     phrases: ['account manager', 'менеджер по работе с клиентами IT', 'customer success', 'менеджер по продажам SaaS',
       'менеджер по продажам IT-услуг', 'менеджер Яндекс 360', 'менеджер Битрикс24', 'специалист по тендерам IT'],
     stop: ['колл-центр', 'call-центр', 'колл центр', 'обзвон физ', 'физическим лицам', 'mlm', 'сетевой маркетинг',
       'без потолка', 'доход без ограничений', 'английский b2', 'английский c1', 'english b2', 'english c1',
-      'upper-intermediate', 'advanced english', 'fluent english', 'свободный английский'],
+      'upper-intermediate', 'advanced english', 'fluent english', 'свободный английский', ...OFFICE],
+    stopTitle: ['продажи', 'менеджер по продажам'],
     minSalary: 60000, period: 3
   },
   templates: {
@@ -172,6 +174,12 @@ function load() {
 }
 function merge(s) {
   const d = structuredClone(DEF);
+  // стоп-слова про профессию проверяются только в названии, а в тексте добавлены слова про офис и гибрид
+  if (s.settings?.stop && !s.settings.stopTitle) {
+    const prof = w => /продаж/i.test(w);
+    s.settings.stopTitle = s.settings.stop.filter(prof);
+    s.settings.stop = [...new Set([...s.settings.stop.filter(w => !prof(w)), ...OFFICE])];
+  }
   return { ...d, ...s, settings: { ...d.settings, ...(s.settings || {}) }, templates: { ...d.templates, ...(s.templates || {}) }, vacancies: s.vacancies || {} };
 }
 function save() { localStorage.setItem(KEY, JSON.stringify(S)); syncSchedule(); }
@@ -371,7 +379,8 @@ function factDrafts() {
 
 function warns(v) {
   const t = textOf(v), out = [];
-  const hits = S.settings.stop.filter(w => w && t.includes(w.toLowerCase()));
+  const hits = S.settings.stop.filter(w => w && t.includes(w.toLowerCase()))
+    .concat((S.settings.stopTitle || []).filter(w => w && (v.title || '').toLowerCase().includes(w.toLowerCase())));
   if (hits.length) out.push('стоп-слова: ' + hits.join(', '));
   const s = v.salary;
   if (s && (!s.cur || s.cur === 'RUR' || s.cur === 'RUB')) {
@@ -554,6 +563,7 @@ function viewSet() {
   return `<div class="card"><h2>Поиск</h2>
       <label>Поисковые фразы <span class="hint">по одной в строке</span></label><textarea id="sPhrases" style="min-height:160px">${esc(st.phrases.join('\n'))}</textarea>
       <label>Стоп-слова <span class="hint">по одному в строке; при добавлении вакансии ищутся в должности, компании и требованиях — будет предупреждение</span></label><textarea id="sStop" style="min-height:160px">${esc(st.stop.join('\n'))}</textarea>
+      <label>Стоп-слова в названии <span class="hint">по одному в строке; ищутся только в должности — для профессий, которые не подходят</span></label><textarea id="sStopTitle" style="min-height:80px">${esc((st.stopTitle || []).join('\n'))}</textarea>
       <div class="grid2">
         <div><label>Минимальная зарплата, ₽ <span class="hint">ниже — предупреждение; без з/п — без предупреждения</span></label><input id="sMin" type="number" value="${st.minSalary}"></div>
         <div><label>Свежесть, дней</label><select id="sPeriod">${[1, 2, 3, 7].map(n => `<option ${n == st.period ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
@@ -614,7 +624,7 @@ const acts = {
   seenAll() { Object.values(S.vacancies).forEach(v => v.seen = true); save(); render(); },
   saveSet() {
     const st = S.settings;
-    st.phrases = lines('#sPhrases'); st.stop = lines('#sStop');
+    st.phrases = lines('#sPhrases'); st.stop = lines('#sStop'); st.stopTitle = lines('#sStopTitle');
     st.minSalary = +$('#sMin').value || 0; st.period = +$('#sPeriod').value;
     S.templates.r1 = $('#sT1').value; S.templates.r2 = $('#sT2').value; S.facts = $('#sFacts').value;
     ['r1', 'r2'].forEach(r => { const box = $(`[data-prof=${r}]`); if (box.querySelector('[data-pf]')) S.profile = { ...S.profile, [r]: readProf(box) }; });

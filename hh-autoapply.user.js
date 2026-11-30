@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Автоотклик hh.ru
 // @namespace    d1manych-job-search
-// @version      0.9
+// @version      0.10
 // @description  Автоотклик на вакансии hh.ru по категориям с письмом из резюме (данные из приложения «Поиск удалённой работы»)
 // @match        https://hh.ru/*
 // @match        https://*.hh.ru/*
@@ -289,8 +289,11 @@ async function handleForm() {
     }
     if (isCaptcha()) return stop('hh.ru показал капчу — решите её вручную и запустите снова');
     // форма на странице или модальное окно
-    let root = await waitFor(() => document.querySelector('[role="dialog"] [data-qa="vacancy-response-submit-popup"]')?.closest('[role="dialog"]')
-      || document.querySelector('main form [data-qa="vacancy-response-submit-popup"]')?.closest('form'));
+    const findRoot = () => document.querySelector('[role="dialog"] [data-qa="vacancy-response-submit-popup"]')?.closest('[role="dialog"]')
+      || document.querySelector('main form [data-qa="vacancy-response-submit-popup"]')?.closest('form');
+    let root = await waitFor(findRoot);
+    // hh.ru через ~0,6 с заменяет форму из исходной разметки новой — работаем с живой
+    const live = () => (root.isConnected ? root : (root = findRoot() || root));
     if (!root && location.pathname.startsWith('/vacancy/')) {
       document.querySelector('[data-qa="vacancy-response-link-top"]')?.click();
       root = await waitFor(() => document.querySelector('[data-qa="vacancy-response-submit-popup"]')?.closest('[role="dialog"], form'));
@@ -308,22 +311,22 @@ async function handleForm() {
 
     // резюме
     const key = RES_KEY[v.res];
-    const cur = root.querySelector('[data-qa="resume-title"]');
+    const cur = live().querySelector('[data-qa="resume-title"]');
     if (cur && !low(cur.textContent).includes(key)) {
       // клик по карточке открывает выпадающий список резюме (drop-base) с вариантами-радиокнопками
       // первый клик может прийтись до готовности страницы — повторяем
       let opt = null;
       for (let i = 0; i < 4 && !opt; i++) {
-        (root.querySelector('[data-qa="resume-title"]')?.closest('[role="button"]') || cur).click();
+        (live().querySelector('[data-qa="resume-title"]')?.closest('[role="button"]') || cur).click();
         opt = await waitFor(() => [...document.querySelectorAll('[data-qa="drop-base"] label[role="option"]')]
           .find(e => low(e.textContent).includes(key)), 2500);
       }
       if (!opt) return finish('пропуск: не удалось выбрать резюме', false);
       opt.click(); await sleep(1000);
-      if (!low(root.querySelector('[data-qa="resume-title"]')?.textContent || '').includes(key)) return finish('пропуск: резюме не переключилось', false);
+      if (!low(live().querySelector('[data-qa="resume-title"]')?.textContent || '').includes(key)) return finish('пропуск: резюме не переключилось', false);
     }
     // блок предупреждения есть в каждой форме, но виден (высота > 0) только при ограниченной видимости
-    if (root.querySelector('[data-qa="hidden-resume-warning"]')?.offsetHeight > 0) return stop('видимость резюме ограничена — поменяйте на «Видно всем работодателям» в «Мои резюме»');
+    if (live().querySelector('[data-qa="hidden-resume-warning"]')?.offsetHeight > 0) return stop('видимость резюме ограничена — поменяйте на «Видно всем работодателям» в «Мои резюме»');
     // письмо
     const ta0 = () => [...(root.isConnected ? root : document).querySelectorAll('textarea')].find(t => !(t.name || '').startsWith('task_'));
     if (!ta0()) { root.querySelector('[data-qa="vacancy-response-letter-toggle"]')?.click(); }

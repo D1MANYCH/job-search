@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Автоотклик hh.ru
 // @namespace    d1manych-job-search
-// @version      0.11
+// @version      0.12
 // @description  Автоотклик на вакансии hh.ru по категориям с письмом из резюме (данные из приложения «Поиск удалённой работы»)
 // @match        https://hh.ru/*
 // @match        https://*.hh.ru/*
@@ -9,6 +9,7 @@
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_addValueChangeListener
+// @grant        GM_openInTab
 // @run-at       document-idle
 // @noframes
 // @updateURL    https://raw.githubusercontent.com/D1MANYCH/job-search/main/hh-autoapply.user.js
@@ -33,6 +34,13 @@ const today = () => new Date().toLocaleDateString('sv');
 const TAB = (/^aaTab:(.+)/.exec(window.name) || [])[1] || (window.name = 'aaTab:' + (sessionStorage.aaTab || String(Date.now() + Math.random()))).slice(6);
 const low = s => (s || '').toLowerCase();
 
+// ---------- состояние ----------
+const cats = () => (get('cats', DEF_CATS)).split('\n').map(l => l.split('|').map(x => x.trim())).filter(p => p.length >= 3 && p[0])
+  .map(([name, res, ph]) => ({ name, res: res === '2' ? 2 : 1, phrases: ph.split(';').map(x => x.trim()).filter(Boolean) }));
+const run = () => get('run', { active: false });
+const setRun = r => set('run', r);
+function counter() { const c = get('count', { d: today(), n: 0 }); return c.d === today() ? c : { d: today(), n: 0 }; }
+
 // ---------- страница приложения: забираем настройки, резюме и шаблоны ----------
 if (location.host === 'd1manych.github.io') {
   try {
@@ -47,9 +55,28 @@ if (location.host === 'd1manych.github.io') {
   } catch (e) {}
   // журнал автооткликов — в приложение (при открытии, по запросу и при каждой новой записи)
   const sendLog = () => window.postMessage({ type: 'hh-aa-log', log: get('log', []), limit: DAY_LIMIT }, location.origin);
-  window.addEventListener('message', e => { if (e.origin === location.origin && e.data && e.data.type === 'hh-aa-get') sendLog(); });
+  // состояние прогона и категории — для кнопок автоотклика в приложении
+  const sendState = () => { const r = run(); window.postMessage({ type: 'hh-aa-state', cats: cats().map(k => ({ name: k.name, res: k.res })), sel: get('lastSel', []),
+    active: !!r.active, dry: !!r.dry, pending: r.owner === 'pending', queue: (r.queue || []).length, nextAt: r.nextAt || 0, n: counter().n, limit: DAY_LIMIT }, location.origin); };
+  window.addEventListener('message', e => {
+    const d = e.origin === location.origin && e.data;
+    if (!d) return;
+    if (d.type === 'hh-aa-get') { sendLog(); sendState(); }
+    if (d.type === 'hh-aa-sel' && Array.isArray(d.sel)) set('lastSel', d.sel);
+    if (d.type === 'hh-aa-start' && Array.isArray(d.sel) && d.sel.length && !run().active) {
+      set('lastSel', d.sel);
+      // прогон забирает вкладка hh.ru: уже открытая — на ближайшем такте (до 30 с), иначе открываем новую
+      setRun({ active: true, id: Date.now(), owner: 'pending', dry: !!d.dry, selected: d.sel, queue: [], nextAt: 0 });
+      if (!Object.values(get('tabs', {})).some(t => Date.now() - t < 90e3)) GM_openInTab('https://hh.ru/', { active: true });
+    }
+    if (d.type === 'hh-aa-stop' && run().active) {
+      setRun({ ...run(), active: false, current: null });
+      const l = get('log', []); l.push({ t: new Date().toISOString(), status: 'остановлено: из приложения' }); set('log', l.slice(-2000));
+    }
+  });
   GM_addValueChangeListener('log', sendLog);
-  sendLog();
+  ['run', 'count', 'lastSel'].forEach(k => GM_addValueChangeListener(k, sendState));
+  sendLog(); sendState();
   return;
 }
 
@@ -135,13 +162,6 @@ function rejectReason(A, v) {
   if (top && min && top < min) return `зарплата ${top.toLocaleString('ru-RU')} ₽ ниже минимума`;
   return '';
 }
-
-// ---------- состояние ----------
-const cats = () => (get('cats', DEF_CATS)).split('\n').map(l => l.split('|').map(x => x.trim())).filter(p => p.length >= 3 && p[0])
-  .map(([name, res, ph]) => ({ name, res: res === '2' ? 2 : 1, phrases: ph.split(';').map(x => x.trim()).filter(Boolean) }));
-const run = () => get('run', { active: false });
-const setRun = r => set('run', r);
-function counter() { const c = get('count', { d: today(), n: 0 }); return c.d === today() ? c : { d: today(), n: 0 }; }
 function addLog(e) { const l = get('log', []); l.push({ t: new Date().toISOString(), ...e }); set('log', l.slice(-2000)); draw(); }
 const done = () => new Set(get('done', []));
 function markDone(id) { const d = get('done', []); if (!d.includes(id)) { d.push(id); set('done', d.slice(-5000)); } }
@@ -221,6 +241,8 @@ function stop(why) { setRun({ ...run(), active: false, current: null }); if (why
 let busy = false;
 async function tick() {
   const r = run();
+  // прогон, запущенный из приложения, забирает первая вкладка hh.ru
+  if (r.active && r.owner === 'pending') { r.owner = TAB; setRun({ ...run(), owner: TAB }); }
   if (!r.active || busy || r.owner !== TAB) return;
   if (otherTabs()) return stop('открыта ещё одна вкладка hh.ru — закройте её и запустите снова');
   if (r.current) return handleForm(); // на странице отклика — продолжаем

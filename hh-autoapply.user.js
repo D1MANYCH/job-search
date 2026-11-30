@@ -11,8 +11,8 @@
 // @grant        GM_addValueChangeListener
 // @run-at       document-idle
 // @noframes
-// @updateURL    https://d1manych.github.io/job-search/hh-autoapply.user.js
-// @downloadURL  https://d1manych.github.io/job-search/hh-autoapply.user.js
+// @updateURL    https://raw.githubusercontent.com/D1MANYCH/job-search/main/hh-autoapply.user.js
+// @downloadURL  https://raw.githubusercontent.com/D1MANYCH/job-search/main/hh-autoapply.user.js
 // ==/UserScript==
 (function () {
 'use strict';

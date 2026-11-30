@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Автоотклик hh.ru
 // @namespace    d1manych-job-search
-// @version      0.13
+// @version      0.14
 // @description  Автоотклик на вакансии hh.ru по категориям с письмом из резюме (данные из приложения «Поиск удалённой работы»)
 // @match        https://hh.ru/*
 // @match        https://*.hh.ru/*
@@ -19,10 +19,15 @@
 'use strict';
 
 const DAY_LIMIT = 30, PAUSE_MIN = 5, PAUSE_MAX = 5, SEARCH_PAGES = 2;
-const DEF_CATS = `Менеджер по клиентам | 1 | account manager; менеджер по работе с клиентами IT; customer success; клиентский менеджер
+const OLD_CATS = `Менеджер по клиентам | 1 | account manager; менеджер по работе с клиентами IT; customer success; клиентский менеджер
 Продажи IT/SaaS | 2 | менеджер по продажам SaaS; менеджер по продажам IT-услуг; менеджер Битрикс24; менеджер Яндекс 360
 Техподдержка | 1 | специалист технической поддержки; специалист клиентской поддержки
 Тендеры | 2 | специалист по тендерам IT; тендерный специалист`;
+// фразы ищутся в названии вакансии как точная фраза в кавычках
+const DEF_CATS = `Менеджер по клиентам | 1 | account manager; менеджер по работе с клиентами; клиентский менеджер; customer success
+Продажи IT/SaaS | 2 | менеджер по продажам SaaS; менеджер по продажам IT; менеджер по продажам Битрикс24; менеджер по продажам Яндекс 360
+Техподдержка | 1 | специалист технической поддержки; специалист клиентской поддержки
+Тендеры | 2 | специалист по тендерам; тендерный специалист; менеджер по тендерам`;
 // какой текст ищем в названии резюме на hh.ru для «Резюме 1/2» приложения
 const RES_KEY = { 1: 'account manager', 2: 'продаж' };
 
@@ -178,6 +183,13 @@ if (!get('fix08')) {
 }
 // 0.13: очередь, собранная поиском по всему тексту вакансии, сбрасывается — соберётся заново по названию
 if (!get('fix13')) { const r = run(); if (r.queue?.length && !r.current) setRun({ ...r, queue: [] }); set('fix13', 1); }
+// 0.14: поиск по точной фразе — старая очередь сбрасывается, неизменённые категории по умолчанию заменяются новыми
+if (!get('fix14')) {
+  const r = run(); if (r.queue?.length && !r.current) setRun({ ...run(), queue: [] });
+  const norm = s => (s || '').replace(/\s+/g, ' ').trim();
+  if (norm(get('cats', '')) === norm(OLD_CATS)) set('cats', DEF_CATS);
+  set('fix14', 1);
+}
 
 // ---------- сбор вакансий ----------
 async function fetchDoc(url) {
@@ -206,7 +218,7 @@ async function buildQueue(A, selected) {
   for (const c of cats().filter(c => selected.includes(c.name))) {
     for (const ph of c.phrases) {
       for (let p = 0; p < SEARCH_PAGES; p++) {
-        const d = await fetchDoc(`/search/vacancy?text=${encodeURIComponent(ph)}&search_field=name&work_format=REMOTE&area=113&search_period=${period}&order_by=publication_time&page=${p}`);
+        const d = await fetchDoc(`/search/vacancy?text=${encodeURIComponent(ph.includes('"') ? ph : `"${ph}"`)}&search_field=name&work_format=REMOTE&area=113&search_period=${period}&order_by=publication_time&page=${p}`);
         const cards = [...d.querySelectorAll('[data-qa~="vacancy-serp__vacancy"]')];
         for (const card of cards) {
           const id = card.querySelector('a[data-qa="serp-item__title"]')?.getAttribute('href')?.match(/vacancy\/(\d+)/)?.[1];

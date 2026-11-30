@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Автоотклик hh.ru
 // @namespace    d1manych-job-search
-// @version      0.2
+// @version      0.5
 // @description  Автоотклик на вакансии hh.ru по категориям с письмом из резюме (данные из приложения «Поиск удалённой работы»)
 // @match        https://hh.ru/*
 // @match        https://*.hh.ru/*
@@ -112,7 +112,10 @@ function salaryTop(text) {
 }
 function rejectReason(A, v) {
   const t = textOf(v);
-  const hits = (A.settings?.stop || []).filter(w => w && t.includes(low(w)));
+  // стоп-слово не действует в категории, чьи фразы поиска его содержат («Продажи» не режет «Продажи IT/SaaS»)
+  const ph = low((cats().find(c => c.name === v.cat)?.phrases || []).join(' '));
+  const own = w => (low(w).match(/[a-zа-яё]{4,}/g) || []).every(x => ph.includes(x.slice(0, 5)));
+  const hits = (A.settings?.stop || []).filter(w => w && t.includes(low(w)) && !own(w));
   if (hits.length) return 'стоп-слова: ' + hits.join(', ');
   const top = salaryTop(v.salaryText), min = A.settings?.minSalary || 0;
   if (top && min && top < min) return `зарплата ${top.toLocaleString('ru-RU')} ₽ ниже минимума`;
@@ -148,6 +151,9 @@ async function appliedIds() {
 async function buildQueue(A, selected) {
   status('Собираю вакансии…');
   const skip = done(), applied = await appliedIds(), seen = new Set(), q = [];
+  // одна и та же вакансия компании под разными id (РУС КВАНТ) — откликаемся один раз
+  const key = (t, c) => low(t + '|' + c).replace(/\s+/g, ' ').trim();
+  const twins = new Set(get('log', []).filter(e => /^(отправлен|не подтверждён)/.test(e.status || '') && e.title).map(e => key(e.title, e.company || '')));
   applied.forEach(id => skip.add(id));
   const period = Math.min(A.settings?.period || 3, 7);
   for (const c of cats().filter(c => selected.includes(c.name))) {
@@ -160,12 +166,11 @@ async function buildQueue(A, selected) {
           if (!id || seen.has(id) || skip.has(id)) continue;
           seen.add(id);
           if (!card.querySelector('[data-qa="vacancy-serp__vacancy_response"]') || /Вы откликнулись/i.test(card.textContent)) continue;
-          q.push({
-            id, cat: c.name, res: c.res,
-            title: card.querySelector('[data-qa="serp-item__title-text"]')?.textContent.trim() || '',
-            company: card.querySelector('[data-qa="vacancy-serp__vacancy-employer-text"]')?.textContent.trim() || '',
-            salaryText: card.textContent
-          });
+          const title = card.querySelector('[data-qa="serp-item__title-text"]')?.textContent.trim() || '';
+          const company = card.querySelector('[data-qa="vacancy-serp__vacancy-employer-text"]')?.textContent.trim() || '';
+          if (twins.has(key(title, company))) continue;
+          twins.add(key(title, company));
+          q.push({ id, cat: c.name, res: c.res, title, company, salaryText: card.textContent });
         }
         if (!cards.length || !d.querySelector('[data-qa="pager-next"]')) break;
         await sleep(2000 + Math.random() * 2000);
@@ -181,7 +186,8 @@ async function start(dry) {
   if (!A?.templates) return alert('Сначала откройте приложение d1manych.github.io/job-search с установленным скриптом — оттуда берутся резюме и шаблоны.');
   const selected = [...document.querySelectorAll('#aaCats input:checked')].map(i => i.value);
   if (!selected.length) return alert('Отметьте хотя бы одну категорию.');
-  setRun({ active: true, dry, selected, queue: [], nextAt: 0 });
+  if (run().active) return;
+  setRun({ active: true, id: Date.now(), dry, selected, queue: [], nextAt: 0 });
   draw(); tick();
 }
 function stop(why) { setRun({ ...run(), active: false, current: null }); if (why) addLog({ status: 'остановлено: ' + why }); draw(); }
@@ -191,31 +197,36 @@ async function tick() {
   const r = run();
   if (!r.active || busy) return;
   if (r.current) return handleForm(); // на странице отклика — продолжаем
-  if (Date.now() < r.nextAt) return draw();
+  if (Date.now() < r.nextAt || Date.now() - get('lastSent', 0) < PAUSE_MIN * 60e3) return draw();
   if (counter().n >= DAY_LIMIT) { draw(); return status(`Лимит ${DAY_LIMIT} на сегодня. Продолжу завтра.`); }
   busy = true;
+  // состояние перечитываем перед каждой записью: «Стоп», пауза и новый запуск не должны затираться устаревшей копией
+  const alive = () => { const x = run(); return x.active && x.id === r.id && !x.current; };
+  const save = patch => { if (alive()) setRun({ ...run(), ...patch }); };
   try {
     const A = get('app');
     if (!r.queue.length) {
       r.queue = await buildQueue(A, r.selected);
-      setRun(r);
-      if (!r.queue.length) { r.nextAt = Date.now() + 60 * 60e3; setRun(r); return status('Новых вакансий нет, проверю через час.'); }
+      save({ queue: r.queue });
+      if (!r.queue.length) { save({ nextAt: Date.now() + 60 * 60e3 }); return status('Новых вакансий нет, проверю через час.'); }
     }
     while (r.queue.length) {
+      if (!alive()) return;
       const v = r.queue.shift();
       const d = await fetchDoc(`/vacancy/${v.id}`);
       v.req = d.querySelector('[data-qa="vacancy-description"]')?.textContent || '';
       v.salaryText = d.querySelector('[data-qa="vacancy-salary"]')?.textContent || '';
       const why = rejectReason(A, v);
-      if (why) { markDone(v.id); addLog({ id: v.id, title: v.title, company: v.company, cat: v.cat, status: 'пропуск: ' + why }); setRun(r); await sleep(1500); continue; }
+      if (why) { markDone(v.id); addLog({ id: v.id, title: v.title, company: v.company, cat: v.cat, status: 'пропуск: ' + why }); save({ queue: r.queue }); await sleep(1500); continue; }
       v.letter = letter(A, v, v.res);
       if (!letterOk(v.letter)) { stop('в письме остались заглушки — заполните профиль резюме в приложении'); return; }
-      r.current = v; setRun(r);
+      if (!alive()) return;
+      setRun({ ...run(), queue: r.queue, current: v });
       location.href = `/applicant/vacancy_response?vacancyId=${v.id}`;
       return;
     }
-    setRun(r);
-  } catch (e) { addLog({ status: 'ошибка: ' + e.message }); r.nextAt = Date.now() + 5 * 60e3; setRun(r); }
+    save({ queue: [] });
+  } catch (e) { addLog({ status: 'ошибка: ' + e.message }); save({ nextAt: Date.now() + 5 * 60e3 }); }
   finally { busy = false; draw(); }
 }
 
@@ -233,11 +244,14 @@ const isCaptcha = () => /captcha|капч/i.test(document.body.innerText.slice(0
 
 async function handleForm() {
   const r = run(), v = r.current;
-  if (busy) return; busy = true;
+  if (busy) return;
+  // защита от устаревшего состояния после перехода между страницами
+  if (done().has(v.id) || Date.now() - get('lastSent', 0) < PAUSE_MIN * 60e3) { setRun({ ...r, current: null }); return draw(); }
+  busy = true;
   const finish = (status, ok) => {
     markDone(v.id);
     addLog({ id: v.id, title: v.title, company: v.company, cat: v.cat, resume: v.res, status });
-    if (ok) { const c = counter(); c.n++; set('count', c); }
+    if (ok) { const c = counter(); c.n++; set('count', c); set('lastSent', Date.now()); }
     const nr = run();
     nr.current = null;
     nr.nextAt = ok ? Date.now() + (PAUSE_MIN + Math.random() * (PAUSE_MAX - PAUSE_MIN)) * 60e3 : Date.now() + 20e3;
@@ -259,6 +273,7 @@ async function handleForm() {
       if (/Вы откликнулись|отклик отправлен/i.test(document.body.innerText)) return finish('уже был отклик', false);
       return finish('пропуск: форма отклика не найдена', false);
     }
+    if (/Вы откликнулись/i.test(document.body.innerText) || /повторно/i.test(root.querySelector('[data-qa="vacancy-response-submit-popup"]')?.textContent || '')) return finish('уже был отклик', false);
     if (root.querySelector('[data-qa="employer-asking-for-test"]')) return finish('пропуск: анкета работодателя', false);
     const relocate = document.querySelector('[data-qa="relocation-warning-confirm"]');
     if (relocate) { relocate.click(); await sleep(1000); }
@@ -267,13 +282,17 @@ async function handleForm() {
     const key = RES_KEY[v.res];
     const cur = root.querySelector('[data-qa="resume-title"]');
     if (cur && !low(cur.textContent).includes(key)) {
-      cur.click(); await sleep(1200);
-      const opt = [...document.querySelectorAll('[role="dialog"] label, [role="dialog"] [role="option"], [role="dialog"] [data-qa*="resume"], [data-qa*="resume"] label')]
-        .find(e => low(e.textContent).includes(key) && e !== cur);
+      // клик по карточке открывает выпадающий список резюме (drop-base) с вариантами-радиокнопками
+      // первый клик может прийтись до готовности страницы — повторяем
+      let opt = null;
+      for (let i = 0; i < 4 && !opt; i++) {
+        (root.querySelector('[data-qa="resume-title"]')?.closest('[role="button"]') || cur).click();
+        opt = await waitFor(() => [...document.querySelectorAll('[data-qa="drop-base"] label[role="option"]')]
+          .find(e => low(e.textContent).includes(key)), 2500);
+      }
       if (!opt) return finish('пропуск: не удалось выбрать резюме', false);
       opt.click(); await sleep(1000);
-      const back = [...document.querySelectorAll('[role="dialog"] button')].find(b => /выбрать|готово|применить/i.test(b.textContent));
-      if (back) { back.click(); await sleep(800); }
+      if (!low(root.querySelector('[data-qa="resume-title"]')?.textContent || '').includes(key)) return finish('пропуск: резюме не переключилось', false);
     }
     // блок предупреждения есть в каждой форме, но виден (высота > 0) только при ограниченной видимости
     if (root.querySelector('[data-qa="hidden-resume-warning"]')?.offsetHeight > 0) return stop('видимость резюме ограничена — поменяйте на «Видно всем работодателям» в «Мои резюме»');
@@ -292,6 +311,11 @@ async function handleForm() {
       const nr = run(); nr.current = null; nr.active = false; setRun(nr);
       addLog({ id: v.id, title: v.title, company: v.company, cat: v.cat, resume: v.res, status: 'тест: форма заполнена, не отправлено' });
       return status('Тест: форма заполнена и подсвечена. Ничего не отправлено.');
+    }
+    // последняя проверка перед отправкой: запуск не остановлен, это та же вакансия, пауза выдержана
+    const now = run();
+    if (!now.active || now.current?.id !== v.id || Date.now() - get('lastSent', 0) < PAUSE_MIN * 60e3) {
+      busy = false; setRun({ ...now, current: null }); return draw();
     }
     btn.click();
     const res = await waitFor(() => {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Автоотклик hh.ru
 // @namespace    d1manych-job-search
-// @version      0.16
+// @version      0.17
 // @description  Автоотклик на вакансии hh.ru по категориям с письмом из резюме (данные из приложения «Поиск удалённой работы»)
 // @match        https://hh.ru/*
 // @match        https://*.hh.ru/*
@@ -199,6 +199,13 @@ if (!get('fix16')) {
   set('done', get('done', []).filter(id => !bad.has(id)));
   const r = run(); if (r.queue?.length && !r.current) setRun({ ...r, queue: [] });
   set('fix16', 1);
+}
+// 0.16 работала со старой копией настроек и резала «Продажи» по тексту — возвращаем вакансии без «продаж» в названии
+if (!get('fix17')) {
+  const bad = new Set(get('log', []).filter(e => /^пропуск: стоп-слова: /.test(e.status || '') && !/продаж/i.test(e.title || '') && e.status.replace(/^пропуск: стоп-слова: /, '').split(', ').every(w => /продаж/i.test(w))).map(e => e.id));
+  set('done', get('done', []).filter(id => !bad.has(id)));
+  const r = run(); if (r.queue?.length && !r.current) setRun({ ...r, queue: [] });
+  set('fix17', 1);
 }
 // 0.15: проверка слов фразы в названии — старая очередь сбрасывается
 if (!get('fix15')) { const r = run(); if (r.queue?.length && !r.current) setRun({ ...r, queue: [] }); set('fix15', 1); }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Автоотклик hh.ru
 // @namespace    d1manych-job-search
-// @version      0.18
+// @version      0.19
 // @description  Автоотклик на вакансии hh.ru по категориям с письмом из резюме (данные из приложения «Поиск удалённой работы»)
 // @match        https://hh.ru/*
 // @match        https://*.hh.ru/*
@@ -418,13 +418,18 @@ async function handleForm() {
       return null;
     }, 20000);
     if (res === 'limit') { finish('не отправлен: дневной лимит hh.ru', false); return stop('hh.ru сообщил о лимите откликов'); }
-    if (res === 'captcha') return stop('капча после отправки — проверьте отклик вручную');
     if (res === 'ok') return finish('отправлен', true);
-    // окно отклика иногда не закрывается — ищем вакансию в списке откликов
+    // окно отклика иногда не закрывается или выходит капча — ищем вакансию в списке откликов
+    let found = false;
     try {
       const d = await fetchDoc('/applicant/negotiations');
-      if ([...d.querySelectorAll('[data-qa="negotiations-item"] a[href*="/vacancy/"]')].some(a => (a.getAttribute('href').match(/vacancy\/(\d+)/) || [])[1] === String(v.id))) return finish('отправлен', true);
+      found = [...d.querySelectorAll('[data-qa="negotiations-item"] a[href*="/vacancy/"]')].some(a => (a.getAttribute('href').match(/vacancy\/(\d+)/) || [])[1] === String(v.id));
     } catch (e) {}
+    if (res === 'captcha') {
+      finish(found ? 'отправлен' : 'не подтверждён: капча — проверьте вручную', found);
+      return stop('капча после отправки — решите её на hh.ru и запустите снова');
+    }
+    if (found) return finish('отправлен', true);
     finish('не подтверждён: проверьте вручную', false);
   } catch (e) { finish('ошибка: ' + e.message, false); }
   finally { busy = false; draw(); }

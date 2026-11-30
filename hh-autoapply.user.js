@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Автоотклик hh.ru
 // @namespace    d1manych-job-search
-// @version      0.12
+// @version      0.13
 // @description  Автоотклик на вакансии hh.ru по категориям с письмом из резюме (данные из приложения «Поиск удалённой работы»)
 // @match        https://hh.ru/*
 // @match        https://*.hh.ru/*
@@ -18,7 +18,7 @@
 (function () {
 'use strict';
 
-const DAY_LIMIT = 30, PAUSE_MIN = 10, PAUSE_MAX = 20, SEARCH_PAGES = 2;
+const DAY_LIMIT = 30, PAUSE_MIN = 5, PAUSE_MAX = 5, SEARCH_PAGES = 2;
 const DEF_CATS = `Менеджер по клиентам | 1 | account manager; менеджер по работе с клиентами IT; customer success; клиентский менеджер
 Продажи IT/SaaS | 2 | менеджер по продажам SaaS; менеджер по продажам IT-услуг; менеджер Битрикс24; менеджер Яндекс 360
 Техподдержка | 1 | специалист технической поддержки; специалист клиентской поддержки
@@ -176,6 +176,8 @@ if (!get('fix08')) {
   const bad = new Set(log.filter(e => e.status === 'пропуск: форма отклика не найдена' && tested.has(e.id)).map(e => e.id));
   set('done', get('done', []).filter(id => !bad.has(id))); set('fix08', 1);
 }
+// 0.13: очередь, собранная поиском по всему тексту вакансии, сбрасывается — соберётся заново по названию
+if (!get('fix13')) { const r = run(); if (r.queue?.length && !r.current) setRun({ ...r, queue: [] }); set('fix13', 1); }
 
 // ---------- сбор вакансий ----------
 async function fetchDoc(url) {
@@ -204,7 +206,7 @@ async function buildQueue(A, selected) {
   for (const c of cats().filter(c => selected.includes(c.name))) {
     for (const ph of c.phrases) {
       for (let p = 0; p < SEARCH_PAGES; p++) {
-        const d = await fetchDoc(`/search/vacancy?text=${encodeURIComponent(ph)}&work_format=REMOTE&area=113&search_period=${period}&order_by=publication_time&page=${p}`);
+        const d = await fetchDoc(`/search/vacancy?text=${encodeURIComponent(ph)}&search_field=name&work_format=REMOTE&area=113&search_period=${period}&order_by=publication_time&page=${p}`);
         const cards = [...d.querySelectorAll('[data-qa~="vacancy-serp__vacancy"]')];
         for (const card of cards) {
           const id = card.querySelector('a[data-qa="serp-item__title"]')?.getAttribute('href')?.match(/vacancy\/(\d+)/)?.[1];

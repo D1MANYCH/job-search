@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Автоотклик hh.ru
 // @namespace    d1manych-job-search
-// @version      0.21
+// @version      0.22
 // @description  Автоотклик на вакансии hh.ru по категориям с письмом из резюме (данные из приложения «Поиск удалённой работы»)
 // @match        https://hh.ru/*
 // @match        https://*.hh.ru/*
@@ -28,12 +28,36 @@ const CATS_014 = `Менеджер по клиентам | 1 | account manager; 
 Продажи IT/SaaS | 2 | менеджер по продажам SaaS; менеджер по продажам IT; менеджер по продажам Битрикс24; менеджер по продажам Яндекс 360
 Техподдержка | 1 | специалист технической поддержки; специалист клиентской поддержки
 Тендеры | 2 | специалист по тендерам; тендерный специалист; менеджер по тендерам`;
-const DEF_CATS = `Менеджер по клиентам | 1 | account manager; менеджер по работе с клиентами; клиентский менеджер; customer success
+const CATS_021 = `Менеджер по клиентам | 1 | account manager; менеджер по работе с клиентами; клиентский менеджер; customer success
 Продажи IT/SaaS | 2 | менеджер по продажам SaaS; менеджер по продажам IT; менеджер по продажам Битрикс24; менеджер по продажам Яндекс 360
 Техподдержка | 1 | специалист технической поддержки; специалист клиентской поддержки; специалист службы поддержки; специалист поддержки пользователей
 Сопровождение клиентов | 1 | менеджер по сопровождению клиентов; специалист по сопровождению клиентов; менеджер клиентского сервиса; специалист клиентского сервиса; специалист службы заботы
 Внедрение и онбординг | 1 | специалист по внедрению; менеджер по внедрению; менеджер по онбордингу
 Тендеры | 2 | специалист по тендерам; тендерный специалист; менеджер по тендерам`;
+// строка «# Группа» начинает группу категорий
+const DEF_CATS = `# Клиентский сервис
+Менеджер по клиентам | 1 | account manager; менеджер по работе с клиентами; клиентский менеджер; customer success
+Сопровождение клиентов | 1 | менеджер по сопровождению клиентов; специалист по сопровождению клиентов; менеджер клиентского сервиса; специалист клиентского сервиса; специалист службы заботы
+Внедрение и онбординг | 1 | специалист по внедрению; менеджер по внедрению; менеджер по онбордингу
+Работа с партнёрами | 1 | менеджер по работе с партнерами; менеджер по работе с партнёрами; partner manager
+Контроль качества | 1 | специалист по контролю качества; менеджер по качеству обслуживания
+# Поддержка
+Техподдержка | 1 | специалист технической поддержки; специалист клиентской поддержки; специалист службы поддержки; специалист поддержки пользователей
+Чат-поддержка | 1 | оператор чата; специалист чат-поддержки; оператор поддержки; менеджер поддержки
+Контакт-центр | 1 | оператор контакт-центра; специалист контактного центра; оператор call-центра
+# Офис и администрирование
+Ассистент руководителя | 1 | ассистент руководителя; помощник руководителя; персональный ассистент; бизнес-ассистент
+Координатор | 1 | координатор проектов; координатор по работе с клиентами; менеджер-координатор
+Документооборот | 1 | специалист по документообороту; делопроизводитель; специалист по договорной работе
+Ввод данных | 1 | оператор ввода данных; специалист по вводу данных; оператор ПК
+Контент и модерация | 1 | модератор; контент-менеджер
+# Закупки, тендеры, маркетплейсы
+Тендеры | 2 | специалист по тендерам; тендерный специалист; менеджер по тендерам
+Закупки | 2 | специалист по закупкам; менеджер по закупкам
+Маркетплейсы | 1 | менеджер маркетплейсов; менеджер по работе с маркетплейсами; специалист по маркетплейсам
+# Продажи
+Продажи IT/SaaS | 2 | менеджер по продажам SaaS; менеджер по продажам IT; менеджер по продажам Битрикс24; менеджер по продажам Яндекс 360
+Продажи B2B | 2 | менеджер по продажам B2B; менеджер по развитию бизнеса; business development`;
 // какой текст ищем в названии резюме на hh.ru для «Резюме 1/2» приложения
 const RES_KEY = { 1: 'account manager', 2: 'продаж' };
 
@@ -46,8 +70,11 @@ const TAB = (/^aaTab:(.+)/.exec(window.name) || [])[1] || (window.name = 'aaTab:
 const low = s => (s || '').toLowerCase();
 
 // ---------- состояние ----------
-const cats = () => (get('cats', DEF_CATS)).split('\n').map(l => l.split('|').map(x => x.trim())).filter(p => p.length >= 3 && p[0])
-  .map(([name, res, ph]) => ({ name, res: res === '2' ? 2 : 1, phrases: ph.split(';').map(x => x.trim()).filter(Boolean) }));
+const cats = () => { let group = ''; return (get('cats', DEF_CATS)).split('\n').map(l => l.trim()).flatMap(l => {
+  if (l.startsWith('#')) { group = l.slice(1).trim(); return []; }
+  const [name, res, ph] = l.split('|').map(x => x.trim());
+  return name && ph != null ? [{ name, group, res: res === '2' ? 2 : 1, phrases: ph.split(';').map(x => x.trim()).filter(Boolean) }] : [];
+}); };
 const run = () => get('run', { active: false });
 const setRun = r => set('run', r);
 function counter() { const c = get('count', { d: today(), n: 0 }); return c.d === today() ? c : { d: today(), n: 0 }; }
@@ -67,7 +94,7 @@ if (location.host === 'd1manych.github.io') {
   // журнал автооткликов — в приложение (при открытии, по запросу и при каждой новой записи)
   const sendLog = () => window.postMessage({ type: 'hh-aa-log', log: get('log', []), limit: DAY_LIMIT }, location.origin);
   // состояние прогона и категории — для кнопок автоотклика в приложении
-  const sendState = () => { const r = run(); window.postMessage({ type: 'hh-aa-state', cats: cats().map(k => ({ name: k.name, res: k.res })), sel: get('lastSel', []),
+  const sendState = () => { const r = run(); window.postMessage({ type: 'hh-aa-state', cats: cats().map(k => ({ name: k.name, group: k.group, res: k.res })), sel: get('lastSel', []),
     active: !!r.active, dry: !!r.dry, pending: r.owner === 'pending', queue: (r.queue || []).length, nextAt: r.nextAt || 0, n: counter().n, limit: DAY_LIMIT }, location.origin); };
   window.addEventListener('message', e => {
     const d = e.origin === location.origin && e.data;
@@ -220,6 +247,12 @@ if (!get('fix21')) {
   const norm = s => (s || '').replace(/\s+/g, ' ').trim();
   if (norm(get('cats', '')) === norm(CATS_014)) set('cats', DEF_CATS);
   set('fix21', 1);
+}
+// 0.22: каталог категорий по группам — неизменённые списки 0.14 и 0.21 заменяются
+if (!get('fix22')) {
+  const norm = s => (s || '').replace(/\s+/g, ' ').trim();
+  if ([CATS_014, CATS_021].some(c => norm(get('cats', '')) === norm(c))) set('cats', DEF_CATS);
+  set('fix22', 1);
 }
 
 // ---------- сбор вакансий ----------
@@ -475,7 +508,7 @@ function draw() {
   const sel = r.selected || get('lastSel', []);
   p.innerHTML = `<div style="display:flex;justify-content:space-between"><b>Автоотклик hh.ru</b><button data-aa="min">_</button></div>
     ${A?.templates ? '' : '<div style="color:#c62828">Нет данных из приложения — откройте d1manych.github.io/job-search</div>'}
-    <div id="aaCats" style="margin:6px 0">${cats().map(k => `<label style="display:block"><input type="checkbox" value="${k.name}" ${sel.includes(k.name) ? 'checked' : ''} ${r.active ? 'disabled' : ''}> ${k.name} <span style="color:#888">· резюме ${k.res}</span></label>`).join('')}</div>
+    <div id="aaCats" style="margin:6px 0">${cats().map((k, i, a) => `${k.group && k.group !== a[i - 1]?.group ? `<div style="margin-top:6px;font-weight:600">${k.group}</div>` : ''}<label style="display:block"><input type="checkbox" value="${k.name}" ${sel.includes(k.name) ? 'checked' : ''} ${r.active ? 'disabled' : ''}> ${k.name} <span style="color:#888">· резюме ${k.res}</span></label>`).join('')}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
       ${r.active ? '<button data-aa="stop">Стоп</button>' : '<button data-aa="start">Автоотклик</button><button data-aa="dry">Тест (не отправлять)</button><button data-aa="cats">Категории</button>'}
       <button data-aa="export">Журнал</button>

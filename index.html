@@ -62,6 +62,8 @@ textarea{min-height:100px;resize:vertical}
 select.inl,input.inl{width:auto}
 input[type=checkbox]{width:16px;height:16px;padding:0;margin:0;flex:none;accent-color:var(--ac)}
 label.chk{display:flex;align-items:center;gap:8px;margin:6px 0;font-weight:500;cursor:pointer}
+.cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px 24px;margin:12px 0 8px}
+.cat-h{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin:4px 0 2px}
 label{display:block;margin:14px 0 6px;font-weight:600;font-size:13px}
 .hint{font-weight:400;color:var(--mut);font-size:12px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:12px}
@@ -474,7 +476,7 @@ function viewAuto() {
   return `<div class="card"><h2>Автоотклик</h2>
     ${autoLog ? `<div class="mut">Сегодня отправлено ${sent.filter(e => day(e.t) === d0).length}/${autoLog.limit} · всего в журнале ${sent.length}${last ? ` · последний ${fmtTime(last.t)}` : ''} · обновлено ${fmtTime(autoLog.ts)} (${esc(autoLog.src)})</div>`
       : '<div class="mut">Данных от скрипта пока нет. Откройте приложение в браузере, где установлен скрипт автоотклика, или загрузите файл журнала (кнопка «Журнал» в панели на hh.ru).</div>'}
-    ${autoState ? `<div style="margin-top:8px">${autoState.cats.map(k => `<label class="chk"><input type="checkbox" data-f="autoCat" value="${esc(k.name)}" ${autoState.sel.includes(k.name) ? 'checked' : ''} ${autoState.active ? 'disabled' : ''}><span>${esc(k.name)} <span class="mut">· резюме ${k.res}</span></span></label>`).join('')}</div>
+    ${autoState ? `<div class="cats">${Object.entries(autoState.cats.reduce((g, k) => ((g[k.group || 'Категории'] ||= []).push(k), g), {})).map(([g, ks]) => `<div><div class="cat-h">${esc(g)}</div>${ks.map(k => `<label class="chk"><input type="checkbox" data-f="autoCat" value="${esc(k.name)}" ${autoState.sel.includes(k.name) ? 'checked' : ''} ${autoState.active ? 'disabled' : ''}><span>${esc(k.name)} <span class="mut">· резюме ${k.res}</span></span></label>`).join('')}</div>`).join('')}</div>
     <div class="mut">${autoState.active ? (autoState.pending ? 'Запуск: жду вкладку hh.ru…' : `Идёт ${autoState.dry ? 'тест' : 'автоотклик'} во вкладке hh.ru — не закрывайте её · в очереди ${autoState.queue}${autoState.nextAt > Date.now() ? ` · следующий ${fmtTime(autoState.nextAt)}` : ''}`) : 'Остановлен'} · сегодня ${autoState.n}/${autoState.limit}</div>
     <div class="row" style="margin-top:8px">${autoState.active ? '<button class="bad" data-act="autoStop">Стоп</button>' : '<button class="pri" data-act="autoStart">Автоотклик</button><button data-act="autoStart" data-id="dry">Тест (не отправлять)</button>'}</div>` : ''}
     <div class="row" style="margin-top:8px"><button class="ghost" data-act="autoGet">Обновить из скрипта</button><button class="ghost" data-act="autoFile">Загрузить файл журнала</button></div>

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Автоотклик hh.ru
 // @namespace    d1manych-job-search
-// @version      0.22
+// @version      0.23
 // @description  Автоотклик на вакансии hh.ru по категориям с письмом из резюме (данные из приложения «Поиск удалённой работы»)
 // @match        https://hh.ru/*
 // @match        https://*.hh.ru/*
@@ -94,7 +94,7 @@ if (location.host === 'd1manych.github.io') {
   // журнал автооткликов — в приложение (при открытии, по запросу и при каждой новой записи)
   const sendLog = () => window.postMessage({ type: 'hh-aa-log', log: get('log', []), limit: DAY_LIMIT }, location.origin);
   // состояние прогона и категории — для кнопок автоотклика в приложении
-  const sendState = () => { const r = run(); window.postMessage({ type: 'hh-aa-state', cats: cats().map(k => ({ name: k.name, group: k.group, res: k.res })), sel: get('lastSel', []),
+  const sendState = () => { const r = run(); window.postMessage({ type: 'hh-aa-state', cats: cats().map(k => ({ name: k.name, group: k.group, res: k.res, phrases: k.phrases })), sel: get('lastSel', []),
     active: !!r.active, dry: !!r.dry, pending: r.owner === 'pending', queue: (r.queue || []).length, nextAt: r.nextAt || 0, n: counter().n, limit: DAY_LIMIT }, location.origin); };
   window.addEventListener('message', e => {
     const d = e.origin === location.origin && e.data;

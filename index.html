@@ -461,6 +461,7 @@ function gotAutoLog(log, limit, src) {
 addEventListener('message', e => {
   if (e.origin === location.origin && e.data && e.data.type === 'hh-aa-state' && Array.isArray(e.data.cats)) {
     autoState = e.data;
+    syncAutoLinks();
     if (tab === 'track' && !(document.activeElement && document.activeElement.matches('textarea,input'))) render();
     return;
   }
@@ -516,9 +517,20 @@ function card(v, track) {
   </div>`;
 }
 
+// ссылки ручного поиска — из категорий, отмеченных в автоотклике (точная фраза в названии, как ищет скрипт)
+function syncAutoLinks() {
+  if (!autoState || !autoState.cats.some(k => k.phrases)) return;
+  const links = autoState.cats.filter(k => autoState.sel.includes(k.name)).map(k => ({ name: k.name, phrases: k.phrases || [] }));
+  if (links.length && JSON.stringify(links) !== JSON.stringify(S.settings.autoLinks)) {
+    S.settings.autoLinks = links; S.settings.phrases = [...new Set(links.flatMap(k => k.phrases))]; save();
+  }
+  const el = document.getElementById('tLinks'); if (el) el.innerHTML = searchLinks();
+}
 function searchLinks() {
-  const p = S.settings.period > 3 ? 7 : S.settings.period;
-  return S.settings.phrases.map(ph => `<a href="https://hh.ru/search/vacancy?text=${encodeURIComponent(ph)}&work_format=REMOTE&area=113&search_period=${p}&order_by=publication_time" target="_blank" rel="noopener">${esc(ph)}</a>`).join('');
+  const p = S.settings.period > 3 ? 7 : S.settings.period, L = S.settings.autoLinks;
+  const a = (ph, exact) => `<a href="https://hh.ru/search/vacancy?text=${encodeURIComponent(exact && !ph.includes('"') ? `"${ph}"` : ph)}${exact ? '&search_field=name' : ''}&work_format=REMOTE&area=113&search_period=${p}&order_by=publication_time" target="_blank" rel="noopener">${esc(ph)}</a>`;
+  return L && L.length ? L.map(k => `<div class="cat-h" style="width:100%">${esc(k.name)}</div>${k.phrases.map(ph => a(ph, true)).join('')}`).join('')
+    : S.settings.phrases.map(ph => a(ph, false)).join('');
 }
 
 function viewFeed() {
@@ -571,7 +583,7 @@ function viewTrack() {
 function viewSet() {
   const st = S.settings;
   return `<div class="card"><h2>Поиск</h2>
-      <label>Поисковые фразы <span class="hint">по одной в строке</span></label><textarea id="sPhrases" style="min-height:160px">${esc(st.phrases.join('\n'))}</textarea>
+      <label>Поисковые фразы <span class="hint">по одной в строке · заполняются сами из категорий, отмеченных в автоотклике</span></label><textarea id="sPhrases" style="min-height:160px">${esc(st.phrases.join('\n'))}</textarea>
       <label>Стоп-слова <span class="hint">по одному в строке; при добавлении вакансии ищутся в должности, компании и требованиях — будет предупреждение</span></label><textarea id="sStop" style="min-height:160px">${esc(st.stop.join('\n'))}</textarea>
       <label>Стоп-слова в названии <span class="hint">по одному в строке; ищутся только в должности — для профессий, которые не подходят</span></label><textarea id="sStopTitle" style="min-height:80px">${esc((st.stopTitle || []).join('\n'))}</textarea>
       <div class="grid2">
@@ -1046,7 +1058,7 @@ document.addEventListener('change', e => {
   const el = e.target, f = el.dataset.f;
   if (!f) return;
   if (f === 'autoFilter') { autoFilter = el.value; autoOpen = true; return render(); }
-  if (f === 'autoCat') return postMessage({ type: 'hh-aa-sel', sel: [...document.querySelectorAll('[data-f="autoCat"]:checked')].map(i => i.value) }, location.origin);
+  if (f === 'autoCat') { const sel = [...document.querySelectorAll('[data-f="autoCat"]:checked')].map(i => i.value); if (autoState) { autoState.sel = sel; syncAutoLinks(); } return postMessage({ type: 'hh-aa-sel', sel }, location.origin); }
   if (f === 'trackFilter') { trackFilter = el.value; return render(); }
   if (f === 'profR') { profR = el.value; document.querySelectorAll('#tImp [data-prof]').forEach(b => b.hidden = b.dataset.prof !== profR); return; }
   const v = S.vacancies[el.dataset.id];
